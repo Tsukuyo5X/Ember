@@ -1,0 +1,9 @@
+node_modules
+dist
+dist-electron
+*.log
+.DS_Store
+release
+desktop-0.2.11
+.ember-check
+.icon-tmp
