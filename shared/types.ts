@@ -180,6 +180,7 @@ export interface EmberApi {
   switchTab(id: string): Promise<void>
   duplicateTab(): Promise<void>
   reopenTab(): Promise<void>
+  moveTab(id: string, targetId: string): Promise<void>
   pinTab(id: string): Promise<void>
   sleepTab(id: string): Promise<void>
   onTabs(listener: () => void): () => void

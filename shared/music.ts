@@ -1,3 +1,6 @@
+import { sanitizeEq } from './eq'
+import type { Equalizer } from './types'
+
 export const AUDIO_EXTENSIONS = ['.mp3', '.flac', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.wav', '.webm', '.weba'] as const
 
 export type RepeatMode = 'off' | 'all' | 'one'
@@ -32,6 +35,9 @@ export interface Collections {
   playlists: Playlist[]
   favorites: string[]
   recent: string[]
+  plays: Record<string, number>
+  profiles: { name: string; eq: Equalizer }[]
+  privateListening: boolean
   offsets: Record<string, number>
 }
 
@@ -48,7 +54,7 @@ export interface MiniState {
 
 export type MiniCommand = { type: 'toggle' | 'next' | 'previous' | 'favorite' } | { type: 'seek'; time: number }
 
-export const EMPTY_COLLECTIONS: Collections = { playlists: [], favorites: [], recent: [], offsets: {} }
+export const EMPTY_COLLECTIONS: Collections = { playlists: [], favorites: [], recent: [], offsets: {}, plays: {}, profiles: [], privateListening: false }
 
 export interface Alternative {
   id: string
@@ -251,7 +257,7 @@ export function sanitizePlayer(input: unknown): PlayerSaved {
 }
 
 export function sanitizeCollections(input: unknown): Collections {
-  if (!input || typeof input !== 'object') return { playlists: [], favorites: [], recent: [], offsets: {} }
+  if (!input || typeof input !== 'object') return { ...EMPTY_COLLECTIONS }
   const raw = input as Partial<Collections>
   const playlists: Playlist[] = []
   const seen = new Set<string>()
@@ -276,7 +282,14 @@ export function sanitizeCollections(input: unknown): Collections {
       }
     }
   }
-  return { playlists, favorites: idList(raw.favorites, 20000), recent: idList(raw.recent, 200), offsets }
+  const plays: Record<string, number> = {}
+  for (const [id, count] of Object.entries(raw.plays ?? {}).slice(0, 20000)) {
+    if (/^[a-f0-9]{16,40}$/.test(id) && Number.isSafeInteger(count) && count > 0) plays[id] = count
+  }
+  const profiles = Array.isArray(raw.profiles) ? raw.profiles.slice(0, 32)
+    .filter(p => typeof p?.name === 'string' && p.name.trim())
+    .map(p => ({ name: p.name.trim().slice(0, 40), eq: sanitizeEq(p.eq) })) : []
+  return { plays, profiles, privateListening: raw.privateListening === true, playlists, favorites: idList(raw.favorites, 20000), recent: idList(raw.recent, 200), offsets }
 }
 
 export function formatTime(seconds: number): string {

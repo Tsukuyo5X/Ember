@@ -104,6 +104,7 @@ const api: EmberApi = {
   switchTab: (id) => ipcRenderer.invoke('browser:switch-tab', id),
   duplicateTab: () => ipcRenderer.invoke('browser:duplicate'),
   reopenTab: () => ipcRenderer.invoke('browser:reopen'),
+  moveTab: (id, targetId) => ipcRenderer.invoke('browser:move-tab', id, targetId),
   pinTab: (id) => ipcRenderer.invoke('browser:pin', id),
   sleepTab: (id) => ipcRenderer.invoke('browser:sleep', id),
   onTabs: (listener) => listen('chrome:tabs', listener),

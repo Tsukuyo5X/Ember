@@ -1,4 +1,5 @@
-import { useMemo } from 'react'
+import { music, useMusic } from '../music/store'
+import { useMemo, useState } from 'react'
 import { EQ_FREQUENCIES, EQ_MAX_GAIN, EQ_PRESETS, EQ_Q, frequencyLabel, gainLabel, presetEq } from '../../shared/eq'
 import type { Equalizer } from '../../shared/types'
 
@@ -104,6 +105,7 @@ export function EqualizerBar({ eq, onChange }: EqualizerBarProps) {
           Custom
         </span>
       </div>
+      <Profiles eq={eq} onChange={onChange} />
       <div className="eq-body mt-3">
         <Slider
           label="Pre"
@@ -130,6 +132,44 @@ export function EqualizerBar({ eq, onChange }: EqualizerBarProps) {
         </div>
       </div>
     </div>
+  )
+}
+
+function Profiles({ eq, onChange }: EqualizerBarProps) {
+  const { ready, collections: { profiles } } = useMusic()
+  const [name, setName] = useState('')
+  const [confirm, setConfirm] = useState(false)
+  const key = name.trim()
+  const exists = profiles.some(p => p.name === key)
+  return (
+    <form className="mt-3 flex flex-wrap items-center gap-2 text-xs" onSubmit={event => {
+      event.preventDefault()
+      if (!ready || !key || (!exists && profiles.length >= 32)) return
+      music.saveProfile(key, eq)
+      setConfirm(false)
+    }}>
+      <select className="rounded bg-[var(--elevated)] p-2" aria-label="Load EQ profile" value={exists ? key : ''}
+        onChange={event => {
+          const profile = profiles.find(p => p.name === event.target.value)
+          setName(profile?.name ?? '')
+          setConfirm(false)
+          if (profile) onChange(profile.eq)
+        }}>
+        <option value="">New profile</option>
+        {profiles.map(p => <option key={p.name}>{p.name}</option>)}
+      </select>
+      <input aria-label="EQ profile name" maxLength={40} placeholder="Headphones or speakers" value={name}
+        className="rounded bg-[var(--elevated)] p-2" onChange={e => { setName(e.target.value); setConfirm(false) }} />
+      <button className="linkish" disabled={!ready || !key || (!exists && profiles.length >= 32)}>
+        {exists ? 'Update profile' : profiles.length >= 32 ? '32 profiles saved' : 'Save profile'}
+      </button>
+      {exists && <button type="button" className="linkish" onClick={() => {
+        if (!confirm) return setConfirm(true)
+        music.saveProfile(key)
+        setName('')
+        setConfirm(false)
+      }}>{confirm ? 'Confirm deletion' : 'Delete profile'}</button>}
+    </form>
   )
 }
 

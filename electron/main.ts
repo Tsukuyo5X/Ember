@@ -926,6 +926,17 @@ function switchTab(id: string) {
   emitNow()
 }
 
+// Move to the target's original slot. Resolve both IDs at drop time in case a tab closed.
+function moveTab(id: string, targetId: string) {
+  const from = tabs.findIndex(tab => tab.id === id)
+  const to = tabs.findIndex(tab => tab.id === targetId)
+  if (from < 0 || to < 0 || from === to || tabs[from].pinned !== tabs[to].pinned) return
+  const [tab] = tabs.splice(from, 1)
+  tabs.splice(to, 0, tab)
+  scheduleSession()
+  emitNow()
+}
+
 function pinTab(id: string) {
   const index = tabs.findIndex((tab) => tab.id === id)
   if (index === -1) return
@@ -1576,6 +1587,9 @@ function registerIpc() {
   })
   ipcMain.handle('browser:reopen', (event) => {
     if (isShell(event)) reopenTab()
+  })
+  ipcMain.handle('browser:move-tab', (event, id: unknown, targetId: unknown) => {
+    if (isShell(event) && typeof id === 'string' && typeof targetId === 'string') moveTab(id, targetId)
   })
   ipcMain.handle('browser:pin', (event, id: unknown) => {
     if (!isShell(event) || typeof id !== 'string') return

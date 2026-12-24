@@ -19,6 +19,7 @@ import {
   QueueIcon,
   SearchIcon,
   ShuffleIcon,
+  WaveIcon,
 } from './icons'
 import { LinkBox, LinkJobs } from './Links'
 import { NowPlaying } from './NowPlaying'
@@ -213,6 +214,8 @@ export function MusicPage({ panelOpen, panelWidth }: { panelOpen: boolean; panel
         <SearchView />
       </Scroller>
     )
+  } else if (screen === 'insights') {
+    body = <Scroller scrollRef={scrollRef}><Insights /></Scroller>
   } else if (state.ready && tracks.length === 0) {
     body = <EmptyLibrary />
   } else if (screen === 'favorites' || screen === 'recent') {
@@ -487,6 +490,7 @@ export function MusicPage({ panelOpen, panelWidth }: { panelOpen: boolean; panel
       icon: <HeartIcon className="h-[18px] w-[18px]" />,
       count: state.collections.favorites.length ? state.collections.favorites.length.toLocaleString() : undefined,
     },
+    { id: 'insights', label: 'Listening stats', icon: <WaveIcon className="h-[18px] w-[18px]" /> },
     { id: 'recent', label: 'Recently played', icon: <ClockIcon className="h-[18px] w-[18px]" /> },
   ]
 
@@ -523,6 +527,8 @@ export function MusicPage({ panelOpen, panelWidth }: { panelOpen: boolean; panel
           <button
             key={item.id}
             type="button"
+            aria-label={item.label}
+            title={item.label}
             className="music-nav-item"
             data-on={screen === item.id}
             aria-current={screen === item.id ? 'page' : undefined}
@@ -716,13 +722,96 @@ function AlbumCard({ album, base }: { album: Album; base: string }) {
   )
 }
 
+function Insights() {
+  const { collections, tracks, base } = useMusic()
+  const { plays, favorites, privateListening } = collections
+  const [confirm, setConfirm] = useState(false)
+  const { ranked, mixes, total, artist } = useMemo(() => {
+    const ranked = tracks.filter(t => plays[t.id]).sort((a, b) => plays[b.id] - plays[a.id])
+    const liked = new Set(favorites)
+    const artists = new Map<string, number>()
+    let total = 0
+    for (const t of ranked) {
+      total += plays[t.id]
+      artists.set(t.artist, (artists.get(t.artist) ?? 0) + plays[t.id])
+    }
+    const artist = [...artists].sort((a, b) => b[1] - a[1])[0]?.[0]
+    const mixes = [
+      { name: 'Most played', songs: ranked.slice(0, 50) },
+      { name: 'Favorite repeats', songs: ranked.filter(t => liked.has(t.id)) },
+      { name: 'Unplayed favorites', songs: tracks.filter(t => liked.has(t.id) && !plays[t.id]) },
+    ]
+    return { ranked, mixes, total, artist }
+  }, [tracks, plays, favorites])
+
+  return (
+    <section className="px-8 py-8">
+      <p className="kicker">On this device</p>
+      <h1 className="mt-2 text-3xl font-semibold">Listening stats</h1>
+      <p className="mt-2 text-sm text-[var(--muted)]">
+        {total.toLocaleString()} plays · {songCount(ranked.length)}{artist && ' · Top artist ' + artist}
+      </p>
+      <div className="mt-4 flex flex-wrap items-center gap-4 text-sm">
+        <button className="music-secondary" onClick={() => music.setPrivateListening(!privateListening)}>
+          {privateListening ? 'Resume history' : 'Pause history'}
+        </button>
+        {confirm ? <>
+          <button className="linkish" onClick={() => { music.clearListening(); setConfirm(false) }}>Clear plays and recently played</button>
+          <button onClick={() => setConfirm(false)}>Cancel</button>
+        </> : <button className="linkish" onClick={() => setConfirm(true)}>Clear history</button>}
+      </div>
+      <p className="mt-3 text-xs text-[var(--muted)]">
+        {privateListening ? 'Play counts and recent history are paused.' : 'Each track start counts once. Resuming a paused song adds no play.'} Your queue is saved separately.
+      </p>
+      <h2 className="kicker mt-8">Smart playlists</h2>
+      <div className="mt-3 grid gap-3 sm:grid-cols-3">
+        {mixes.map(({ name, songs }) => (
+          <button key={name} disabled={!songs.length} className="rounded-xl bg-[var(--elevated)] p-4 text-left hover:text-[var(--accent)] disabled:opacity-60"
+            onClick={() => music.playList(songs.map(t => t.id))}>
+            <PlayIcon className="mb-3 h-5 w-5 text-[var(--accent)]" />
+            <span className="block font-semibold">{name}</span>
+            <span className="text-xs text-[var(--muted)]">{songCount(songs.length)}</span>
+          </button>
+        ))}
+      </div>
+      <h2 className="kicker mb-2 mt-8">Top tracks</h2>
+      {!ranked.length && <p className="text-sm text-[var(--muted)]">Play songs from your library to see your top tracks here.</p>}
+      {ranked.slice(0, 10).map((t, i) => (
+        <button key={t.id} className="queue-row w-full text-left" onClick={() => music.playList(ranked.map(track => track.id), i)}>
+          <span className="w-6 text-[var(--muted)]">{i + 1}</span>
+          <Cover base={base} track={t} className="h-10 w-10 rounded-md" />
+          <span className="min-w-0 flex-1 truncate">{t.title} · {t.artist}</span>
+          <span className="text-[var(--accent)]">{plays[t.id]} {plays[t.id] === 1 ? 'play' : 'plays'}</span>
+        </button>
+      ))}
+    </section>
+  )
+}
+
 function QueueView({ onMenu, trackMenu }: { onMenu: (menu: MenuState) => void; trackMenu: (track: Track, list: string[], at: number) => MenuItem[] }) {
   const { queue, index, byId, base, playing } = useMusic()
   const [dragFrom, setDragFrom] = useState<number | null>(null)
   const [dragOver, setDragOver] = useState<number | null>(null)
   const current = queue[index] ? byId.get(queue[index]!) ?? null : null
-  const upcoming = queue.slice(index + 1, index + 1 + 500)
-  const upcomingDuration = queue.slice(index + 1).reduce((sum, id) => sum + (byId.get(id)?.duration ?? 0), 0)
+  const [page, setPage] = useState(0)
+  const [filter, setFilter] = useState('')
+  const size = 100
+  const rows = useMemo(() => {
+    const needle = filter.trim().toLowerCase()
+    const matches: number[] = []
+    let seconds = 0
+    for (let at = index + 1; at < queue.length; at++) {
+      const track = byId.get(queue[at])
+      if (!track || (needle && ![track.title, track.artist, track.album].some(s => s.toLowerCase().includes(needle)))) continue
+      matches.push(at)
+      seconds += track.duration
+    }
+    return { matches, seconds }
+  }, [queue, index, byId, filter])
+  const count = rows.matches.length
+  const currentPage = Math.min(page, Math.max(0, Math.ceil(count / size) - 1))
+  const start = currentPage * size
+  const upcoming = rows.matches.slice(start, start + size)
 
   return (
     <div className="px-8 pb-12 pt-8">
@@ -731,7 +820,7 @@ function QueueView({ onMenu, trackMenu }: { onMenu: (menu: MenuState) => void; t
           <h1 className="text-[30px] font-semibold leading-tight">Queue</h1>
           <p className="mt-1 text-sm text-[var(--muted)]">Drag songs to change the order.</p>
         </div>
-        <button type="button" className="music-secondary" disabled={upcoming.length === 0} onClick={() => music.clearUpcoming()}>
+        <button type="button" className="music-secondary" disabled={queue.length <= index + 1} onClick={() => music.clearUpcoming()}>
           Clear up next
         </button>
       </div>
@@ -753,16 +842,25 @@ function QueueView({ onMenu, trackMenu }: { onMenu: (menu: MenuState) => void; t
         <p className="kicker">Up next</p>
         {upcoming.length > 0 && (
           <p className="text-xs text-[var(--muted)]">
-            {songCount(queue.length - index - 1)} · {formatTotal(upcomingDuration)}
+            {songCount(count)} · {formatTotal(rows.seconds)}
           </p>
         )}
       </div>
+      <div className="my-3 flex flex-wrap items-center gap-3 text-sm">
+        <input type="search" className="mr-auto rounded-lg bg-[var(--elevated)] px-3 py-2" aria-label="Search queue"
+          placeholder="Search queue" value={filter} onChange={e => { setFilter(e.target.value); setPage(0) }} />
+        {count > size && <>
+          <button className="linkish" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>Previous</button>
+          <span>{start + 1}–{start + upcoming.length} of {count}</span>
+          <button className="linkish" disabled={start + size >= count} onClick={() => setPage(currentPage + 1)}>Next</button>
+        </>}
+      </div>
       {upcoming.length === 0 ? (
-        <p className="mt-2 text-sm text-[var(--muted)]">The queue ends after this song.</p>
+        <p className="mt-2 text-sm text-[var(--muted)]">{filter ? 'No matching songs.' : 'Nothing queued.'}</p>
       ) : (
         <div className="mt-2 flex flex-col">
-          {upcoming.map((id, offset) => {
-            const at = index + 1 + offset
+          {upcoming.map(at => {
+            const id = queue[at]
             const track = byId.get(id)
             if (!track) return null
             return (
@@ -825,11 +923,7 @@ function QueueView({ onMenu, trackMenu }: { onMenu: (menu: MenuState) => void; t
               </div>
             )
           })}
-          {queue.length - index - 1 > upcoming.length && (
-            <p className="mt-3 text-xs text-[var(--muted)]">
-              {(queue.length - index - 1 - upcoming.length).toLocaleString()} more songs after these.
-            </p>
-          )}
+
         </div>
       )}
     </div>

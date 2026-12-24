@@ -102,7 +102,8 @@ export function useCoverColor(url: string | null): string | null {
 }
 
 export function Seekbar({ compact = false }: { compact?: boolean }) {
-  const { position, duration } = useMusic()
+  const position = useMusicValue(s => s.position)
+  const duration = useMusicValue(s => s.duration)
   const [dragging, setDragging] = useState<number | null>(null)
   const value = dragging ?? position
   const max = duration > 0 ? duration : 1

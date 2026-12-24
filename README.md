@@ -6,9 +6,11 @@ Ember is a Windows desktop browser by Tsukuyo. It includes a searchable tab pane
 
 Download **one** installer from the [latest GitHub release](https://github.com/Tsukuyo5X/Ember/releases/latest). Choose the EXE for a guided setup or the MSI for a machine-wide installation. Close Ember before upgrading and use the same installer type as before.
 
-The installers are unsigned, so Windows may show a publisher warning. To check a download, run `Get-FileHash .\Ember-Setup-0.2.1-hotfix.exe -Algorithm SHA256` in PowerShell from your downloads folder, substituting the filename you downloaded. Compare the result with the matching line in the release's `SHA256SUMS.txt`.
+The installers are unsigned, so Windows may show a publisher warning. To check a download, run `Get-FileHash .\Ember-Setup-0.3.0.exe -Algorithm SHA256` in PowerShell from your downloads folder, substituting the filename you downloaded. Compare the result with the matching line in the release's `SHA256SUMS.txt`.
 
 ## Manage tabs
+
+Drag a tab left or right to rearrange it. Hold it near an edge to scroll, or press Escape to cancel. Pinned tabs move within their own group. Reordering keeps the current page selected and leaves sleeping pages unloaded.
 
 Drag the empty space in the tab strip to move the window. A gap beside the tab count stays available even when tabs overflow.
 
@@ -18,6 +20,7 @@ Click the tab count or press **Ctrl+Shift+A**. Search by title, address, or a st
 
 | Shortcut | Action |
 | --- | --- |
+| Ctrl+Shift+Left / Right | Move the focused tab one position |
 | Ctrl+1 through Ctrl+8 | Select a tab by position |
 | Ctrl+9 | Select the last tab |
 | Ctrl+T / Ctrl+W | Open / close a tab |
@@ -26,6 +29,13 @@ Click the tab count or press **Ctrl+Shift+A**. Search by title, address, or a st
 | Ctrl+F | Find on the page |
 | Ctrl+D | Toggle a bookmark |
 | Ctrl+H | Open the library |
+
+## Music
+
+- **Listening stats** shows total plays, unique songs, top artist and top tracks for songs in your library. Counts start with this version. Play counts and recently played songs stay in Ember's local profile. Pause or clear history here. Clearing music history keeps your playlists, favorites and queue.
+- **Smart playlists** update as you listen. Most played includes up to 50 tracks. Favorite repeats includes favorites with a recorded play. Unplayed favorites includes the rest.
+- **Queue** searches upcoming songs by title, artist or album. Browse 100 results per page. Ember saves up to 20,000 queue entries between sessions.
+- **Equalizer** saves up to 32 named profiles. Choose a name for each pair of headphones or speakers and select it manually when you switch. Loading a profile turns on the EQ for music and browser tabs.
 
 ## Privacy controls
 

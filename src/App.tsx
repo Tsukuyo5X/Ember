@@ -40,6 +40,7 @@ import {
   StopIcon,
   VolumeIcon,
 } from './components/icons'
+import { startTabDrag } from './tabDrag'
 import { TabPanel } from './components/TabPanel'
 import { LibraryPanel } from './components/LibraryPanel'
 import { NoteIcon } from './music/icons'
@@ -449,7 +450,7 @@ function Browser({
             <span className="font-serif text-[17px] leading-none">Ember</span>
           </div>
           <div className="tabs drag mr-12 flex min-w-0 flex-1 items-end gap-1 overflow-x-auto pb-1.5" role="tablist">
-            {browser.tabs.map((tab) => {
+            {browser.tabs.map((tab, index) => {
               const selected = tab.id === browser.activeTabId
               return (
                 <div
@@ -458,7 +459,10 @@ function Browser({
                   aria-selected={selected}
                   tabIndex={0}
                   className="tab no-drag"
+                  data-tab-id={tab.id}
                   data-active={selected}
+                  onPointerDown={(event) => startTabDrag(event, ember)}
+                  onDragStart={(event) => event.preventDefault()}
                   data-pinned={tab.pinned}
                   data-muted={tab.muted}
                   title={tab.sleeping ? 'Sleeping · ' + tab.title : tab.title}
@@ -471,7 +475,18 @@ function Browser({
                     ember.showTabMenu(tab.id, event.clientX, event.clientY)
                   }}
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
+                    if (event.target !== event.currentTarget) return
+                    if (event.ctrlKey && event.shiftKey && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+                      event.preventDefault()
+                      const target = browser.tabs[index + (event.key === 'ArrowLeft' ? -1 : 1)]
+                      if (target && target.pinned === tab.pinned) {
+                        const node = event.currentTarget
+                        void ember.moveTab(tab.id, target.id).then(() => requestAnimationFrame(() => {
+                          node.focus({ preventScroll: true })
+                          node.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+                        }))
+                      }
+                    } else if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault()
                       void ember.switchTab(tab.id)
                     }

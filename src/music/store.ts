@@ -16,7 +16,7 @@ import type {
 } from '../../shared/music'
 import type { Equalizer, MusicApi } from '../../shared/types'
 
-export type MusicScreen = 'playing' | 'songs' | 'albums' | 'artists' | 'queue' | 'favorites' | 'recent' | 'playlists' | 'search'
+export type MusicScreen = 'playing' | 'songs' | 'albums' | 'artists' | 'queue' | 'insights' | 'favorites' | 'recent' | 'playlists' | 'search'
 
 export type AddMode = 'auto' | 'play' | 'queue' | 'library'
 
@@ -166,6 +166,9 @@ function measureLoudness(buffer: AudioBuffer): number | null {
 
 class MusicStore {
   private state: MusicState = INITIAL
+  private snapshot = INITIAL
+  private counted = false
+  getSnapshot = () => this.snapshot
   private listeners = new Set<() => void>()
   private api: MusicApi | null = null
   private decks: Deck[] = []
@@ -175,7 +178,6 @@ class MusicStore {
   private pendingSeek: number | null = null
   private failures = 0
   private saveTimer = 0
-  private collectionsTimer = 0
   private lastSavedPosition = 0
   private noticeTimer = 0
   private graph: Graph | null = null
@@ -201,6 +203,8 @@ class MusicStore {
 
   private set(patch: Partial<MusicState>) {
     this.state = { ...this.state, ...patch }
+    // Only progress controls subscribe to the playback clock.
+    if (!('position' in patch) || Object.keys(patch).length > 1) this.snapshot = this.state
     for (const listener of this.listeners) listener()
     if (this.state.miniOpen) this.queueMini()
   }
@@ -248,7 +252,7 @@ class MusicStore {
     const saved = init.player
     const queue = saved.queue.filter((id) => byId.has(id))
     const currentId = saved.queue[saved.index]
-    const index = currentId ? queue.indexOf(currentId) : -1
+    const index = currentId && byId.has(currentId) ? saved.queue.slice(0, saved.index).filter(id => byId.has(id)).length : -1
     this.set({
       ready: true,
       base: init.base,
@@ -311,6 +315,10 @@ class MusicStore {
       this.failures = 0
       this.set({ buffering: false, playing: true })
       const track = this.current()
+      if (track && !this.counted && this.deck?.id === track.id) {
+        this.counted = true
+        this.recordRecent(track.id)
+      }
       if (track) this.measure(track)
     })
     audio.addEventListener('loadedmetadata', () => {
@@ -357,7 +365,7 @@ class MusicStore {
     const byId = new Map(tracks.map((track) => [track.id, track]))
     const currentId = this.state.queue[this.state.index]
     const queue = this.state.queue.filter((id) => byId.has(id))
-    let index = currentId ? queue.indexOf(currentId) : -1
+    let index = currentId && byId.has(currentId) ? this.state.queue.slice(0, this.state.index).filter(id => byId.has(id)).length : -1
     const deck = this.deck
     if (currentId && index === -1) {
       this.cancelTransition()
@@ -395,12 +403,14 @@ class MusicStore {
     const favorites = collections.favorites.filter(keep)
     const recent = collections.recent.filter(keep)
     const offsets = Object.fromEntries(Object.entries(collections.offsets).filter(([id]) => keep(id)))
+    const plays = Object.fromEntries(Object.entries(collections.plays).filter(([id]) => keep(id)))
     const same =
+      Object.keys(plays).length === Object.keys(collections.plays).length &&
       playlists.every((list, at) => list === collections.playlists[at]) &&
       favorites.length === collections.favorites.length &&
       recent.length === collections.recent.length &&
       Object.keys(offsets).length === Object.keys(collections.offsets).length
-    return same ? collections : { playlists, favorites, recent, offsets }
+    return same ? collections : { ...collections, playlists, favorites, recent, offsets, plays }
   }
 
   private levelFor(track: Track | null): number {
@@ -465,6 +475,7 @@ class MusicStore {
     if (this.decks.length === 0 || !this.state.base) return
     this.cancelSleepFade()
     this.cancelTransition()
+    this.counted = false
     this.pendingSeek = position > 0 ? position : null
     let target = this.deck!
     const idle = this.idle!
@@ -492,7 +503,6 @@ class MusicStore {
     })
     this.updateMetadata(track)
     if (autoplay) {
-      this.recordRecent(track.id)
       void this.startAudio()
     }
   }
@@ -573,7 +583,7 @@ class MusicStore {
       playing: true,
     })
     this.updateMetadata(track)
-    this.recordRecent(track.id)
+    this.counted = false
     void incoming.audio.play().catch(() => this.set({ playing: false }))
     this.fadeTimer = window.setTimeout(() => this.cancelTransition(), seconds * 1000 + 150)
     this.save()
@@ -604,6 +614,7 @@ class MusicStore {
       else this.set({ playing: false, position: 0 })
       return
     }
+    this.counted = false
     if (repeat === 'one') {
       this.seek(0)
       void this.startAudio()
@@ -658,13 +669,13 @@ class MusicStore {
     const list = ids.filter((id) => this.state.byId.has(id))
     if (list.length === 0) return
     const shuffle = forceShuffle || this.state.shuffle
-    const first = list[Math.max(0, Math.min(start, list.length - 1))]
+    const first = Math.max(0, Math.min(start, list.length - 1))
     if (shuffle) {
-      const pick = forceShuffle && start === 0 ? list[Math.floor(Math.random() * list.length)] : first
-      const rest = shuffled(list.filter((id) => id !== pick))
-      this.set({ queue: [pick, ...rest], original: list, index: 0, shuffle: true })
+      const pick = forceShuffle && start === 0 ? Math.floor(Math.random() * list.length) : first
+      const rest = shuffled(list.filter((_, at) => at !== pick))
+      this.set({ queue: [list[pick], ...rest], original: list, index: 0, shuffle: true })
     } else {
-      this.set({ queue: list, original: null, index: list.indexOf(first) })
+      this.set({ queue: list, original: null, index: first })
     }
     const track = this.current()
     if (track) this.load(track, true)
@@ -1015,8 +1026,7 @@ class MusicStore {
   }
 
   private saveCollections() {
-    window.clearTimeout(this.collectionsTimer)
-    this.collectionsTimer = window.setTimeout(() => this.api?.saveCollections(this.state.collections), 400)
+    this.api?.saveCollections(this.state.collections)
   }
 
   createPlaylist(name: string, ids: string[] = []): string {
@@ -1073,7 +1083,23 @@ class MusicStore {
 
   private recordRecent(id: string) {
     const recent = [id, ...this.state.collections.recent.filter((item) => item !== id)].slice(0, 100)
-    this.updateCollections({ ...this.state.collections, recent })
+    const { plays, privateListening } = this.state.collections
+    if (privateListening) return
+    this.updateCollections({ ...this.state.collections, recent, plays: { ...plays, [id]: (plays[id] ?? 0) + 1 } })
+  }
+
+  setPrivateListening(privateListening: boolean) {
+    this.updateCollections({ ...this.state.collections, privateListening })
+  }
+
+  clearListening() {
+    this.updateCollections({ ...this.state.collections, recent: [], plays: {} })
+  }
+
+  saveProfile(name: string, eq?: Equalizer) {
+    const profiles = this.state.collections.profiles.filter(p => p.name !== name)
+    if (eq) profiles.unshift({ name, eq: { ...eq, enabled: true } })
+    this.updateCollections({ ...this.state.collections, profiles })
   }
 
   lyricOffset(id: string): number {
@@ -1367,8 +1393,8 @@ class MusicStore {
 
 export const music = new MusicStore()
 
-export function useMusic(): MusicState {
-  return useSyncExternalStore(music.subscribe, music.getState)
+export function useMusic(): Omit<MusicState, 'position'> {
+  return useSyncExternalStore(music.subscribe, music.getSnapshot)
 }
 
 export function useMusicValue<T extends string | number | boolean | null>(pick: (state: MusicState) => T): T {
