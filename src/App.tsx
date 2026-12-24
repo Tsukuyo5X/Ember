@@ -43,11 +43,7 @@ import {
 import { startTabDrag } from './tabDrag'
 import { TabPanel } from './components/TabPanel'
 import { LibraryPanel } from './components/LibraryPanel'
-import { NoteIcon } from './music/icons'
-import { MiniPlayer } from './music/MiniPlayer'
-import { MusicPage } from './music/MusicPage'
-import { music, useMusicValue } from './music/store'
-import type { MusicScreen } from './music/store'
+import { syncTabAudio, stopTabAudio } from './tabAudio'
 import { NewTab } from './components/NewTab'
 import { SettingsPanel } from './components/SettingsPanel'
 import { Suggestions } from './components/Suggestions'
@@ -119,30 +115,18 @@ function Browser({
   const [remote, setRemote] = useState<Suggestion[]>([])
   const [suggestIndex, setSuggestIndex] = useState(-1)
   const chromeRef = useRef<HTMLElement>(null)
-  const playerRef = useRef<HTMLElement>(null)
-  const hasTrack = useMusicValue((state) => state.index >= 0 && state.queue.length > 0)
-  const musicScreen = useMusicValue((state) => state.screen)
   const urlRef = useRef<HTMLInputElement>(null)
   const loadingRef = useRef(false)
   const suggestToken = useRef(0)
-  const eqFrame = useRef(0)
-  const eqPending = useRef<Equalizer | null>(null)
 
   const active = browser.tabs.find((tab) => tab.id === browser.activeTabId) ?? null
   loadingRef.current = !!active?.loading
   const zoomed = Math.abs(browser.zoom - 1) > 0.02
   const secure = secureKind(active?.url ?? '')
   const canBookmark = !!active && !active.isNewTab && secure !== 'none'
-  const musicActive = active?.page === 'music'
-  const showMini = hasTrack && !(musicActive && musicScreen === 'playing')
 
-  useEffect(() => {
-    void music.init(ember.music)
-  }, [ember])
-
-  useEffect(() => {
-    music.setEqualizer(eq)
-  }, [eq])
+  useEffect(() => { syncTabAudio(ember, browser.tabs, eq) }, [ember, browser.tabs, eq])
+  useEffect(() => stopTabAudio, [])
 
   useEffect(() => {
     applyTheme(theme)
@@ -296,32 +280,22 @@ function Browser({
     return () => window.removeEventListener('keydown', onKey)
   }, [ember, findOpen, editing, fireOpen, shieldOpen, eqOpen, panel])
 
-  useEffect(() => () => cancelAnimationFrame(eqFrame.current), [])
-
   useLayoutEffect(() => {
     const node = chromeRef.current
     if (!node) return
-    const footer = playerRef.current
     const send = () => {
       ember.setInsets({
         top: Math.ceil(node.getBoundingClientRect().height),
         right: panel ? PANEL_WIDTH : 0,
-        bottom: footer ? Math.ceil(footer.getBoundingClientRect().height) : 0,
+        bottom: 0,
         left: 0,
       })
     }
     send()
     const observer = new ResizeObserver(send)
     observer.observe(node)
-    if (footer) observer.observe(footer)
     return () => observer.disconnect()
-  }, [ember, panel, showMini])
-
-  function openMusic(screen?: MusicScreen) {
-    if (screen) music.show(screen)
-    setPanel(null)
-    void ember.openMusic()
-  }
+  }, [ember, panel])
 
   useLayoutEffect(() => {
     chromeRef.current?.querySelector('[role="tab"][aria-selected="true"]')
@@ -337,14 +311,8 @@ function Browser({
   }
 
   function changeEq(next: Equalizer) {
+    ember.setEqualizer(next)
     setEq(next)
-    eqPending.current = next
-    if (eqFrame.current) return
-    eqFrame.current = requestAnimationFrame(() => {
-      eqFrame.current = 0
-      if (eqPending.current) ember.setEqualizer(eqPending.current)
-      eqPending.current = null
-    })
   }
 
   function closeFind() {
@@ -494,8 +462,6 @@ function Browser({
                 >
                   {tab.sleeping ? (
                     <span className="favicon text-xs text-[var(--muted)]" aria-label="Sleeping">Zz</span>
-                  ) : tab.page === 'music' ? (
-                    <NoteIcon className="favicon h-4 w-4 flex-none text-[var(--accent)]" />
                   ) : (
                     tab.favicon && <Favicon src={tab.favicon} />
                   )}
@@ -698,16 +664,6 @@ function Browser({
           <button
             type="button"
             className="icon-btn"
-            data-open={musicActive}
-            aria-label="Music"
-            title="Music"
-            onClick={() => openMusic()}
-          >
-            <NoteIcon />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
             data-open={findOpen}
             aria-label="Find"
             title="Find"
@@ -773,8 +729,7 @@ function Browser({
         )}
       </header>
       <main className="relative min-h-0 flex-1">
-        {musicActive && <MusicPage panelOpen={panel !== null} panelWidth={PANEL_WIDTH} />}
-        {active?.isNewTab && !musicActive && (
+        {active?.isNewTab && (
           <NewTab
             blockedCount={browser.blockedCount}
             historyCount={browser.historyCount}
@@ -818,7 +773,6 @@ function Browser({
           <LibraryPanel ember={ember} bookmarks={bookmarks} onOpen={go} onClose={() => setPanel(null)} />
         )}
       </main>
-      {showMini && <MiniPlayer ref={playerRef} musicOpen={musicActive} onOpen={(screen) => openMusic(screen)} />}
     </div>
   )
 }

@@ -1,12 +1,12 @@
 # Ember
 
-Ember is a Windows desktop browser by Tsukuyo. It includes a searchable tab panel, tracker blocking, customizable themes, a music library and an equalizer.
+Ember is a Windows desktop browser by Tsukuyo. It includes a searchable tab panel, tracker blocking, customizable themes and a browser-wide equalizer.
 
 ## Install on Windows x64
 
 Download **one** installer from the [latest GitHub release](https://github.com/Tsukuyo5X/Ember/releases/latest). Choose the EXE for a guided setup or the MSI for a machine-wide installation. Close Ember before upgrading and use the same installer type as before.
 
-The installers are unsigned, so Windows may show a publisher warning. To check a download, run `Get-FileHash .\Ember-Setup-0.3.0.exe -Algorithm SHA256` in PowerShell from your downloads folder, substituting the filename you downloaded. Compare the result with the matching line in the release's `SHA256SUMS.txt`.
+The installers are unsigned, so Windows may show a publisher warning. To check a download, run `Get-FileHash .\Ember-Setup-0.4.0.exe -Algorithm SHA256` in PowerShell from your downloads folder, substituting the filename you downloaded. Compare the result with the matching line in the release's `SHA256SUMS.txt`.
 
 ## Manage tabs
 
@@ -30,12 +30,13 @@ Click the tab count or press **Ctrl+Shift+A**. Search by title, address, or a st
 | Ctrl+D | Toggle a bookmark |
 | Ctrl+H | Open the library |
 
-## Music
+## Browser equalizer
 
-- **Listening stats** shows total plays, unique songs, top artist and top tracks for songs in your library. Counts start with this version. Play counts and recently played songs stay in Ember's local profile. Pause or clear history here. Clearing music history keeps your playlists, favorites and queue.
-- **Smart playlists** update as you listen. Most played includes up to 50 tracks. Favorite repeats includes favorites with a recorded play. Unplayed favorites includes the rest.
-- **Queue** searches upcoming songs by title, artist or album. Browse 100 results per page. Ember saves up to 20,000 queue entries between sessions.
-- **Equalizer** saves up to 32 named profiles. Choose a name for each pair of headphones or speakers and select it manually when you switch. Loading a profile turns on the EQ for music and browser tabs.
+Select **Equalizer** on the toolbar. Choose a preset or adjust the preamp and ten bands. Save up to 32 named profiles for headphones or speakers. Profiles from earlier versions are imported when you first open the panel.
+
+While enabled, Ember routes audible tabs through a shared local audio graph. This includes audio from embedded frames and Web Audio. Muting or closing a tab stops its route. Turning off the equalizer restores normal browser output. Audio is processed in memory without recording, microphone access or system-wide audio capture. Very short sounds can finish before a route starts. Some protected content or audio sent to a separate output device may be unavailable for processing.
+
+The built-in music player has been removed. Existing user files are left in place.
 
 ## Privacy controls
 

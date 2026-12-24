@@ -1,5 +1,4 @@
-import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { ImportProgress, LinkJob, MiniCommand, MiniState, PlayerSaved, Track } from '../shared/music'
+import { contextBridge, ipcRenderer } from 'electron'
 import type {
   Bookmark,
   BrowserState,
@@ -29,69 +28,9 @@ function listen(channel: string, listener: () => void): () => void {
 }
 
 const api: EmberApi = {
-  openMusic: () => ipcRenderer.invoke('browser:music'),
-  music: {
-    init: () => ipcRenderer.invoke('music:init'),
-    pick: (kind) => ipcRenderer.invoke('music:pick', kind),
-    importPaths: (paths) => ipcRenderer.invoke('music:import', paths),
-    pathsForFiles: (files) =>
-      files
-        .map((file) => {
-          try {
-            return webUtils.getPathForFile(file)
-          } catch {
-            return ''
-          }
-        })
-        .filter(Boolean),
-    remove: (ids) => {
-      ipcRenderer.send('music:remove', ids)
-    },
-    show: (id) => {
-      ipcRenderer.send('music:show', id)
-    },
-    lyrics: (id, online) => ipcRenderer.invoke('music:lyrics', id, online),
-    save: (state: PlayerSaved) => {
-      ipcRenderer.send('music:save', state)
-    },
-    onLibrary: (listener) => subscribe<Track[]>('music:library', listener),
-    onProgress: (listener) => subscribe<ImportProgress>('music:progress', listener),
-    addLink: (url) => ipcRenderer.invoke('music:link', url),
-    stopLink: (id) => {
-      ipcRenderer.send('music:link-stop', id)
-    },
-    dismissLinks: () => {
-      ipcRenderer.send('music:link-dismiss')
-    },
-    onLinks: (listener) => subscribe<LinkJob[]>('music:links', listener),
-    saveCollections: (collections) => {
-      ipcRenderer.send('music:collections', collections)
-    },
-    setLoudness: (id, loudness) => {
-      ipcRenderer.send('music:loudness', id, loudness)
-    },
-    search: (query) => ipcRenderer.invoke('music:search', query),
-    alternatives: (id) => ipcRenderer.invoke('music:alternatives', id),
-    replace: (id, video) => ipcRenderer.invoke('music:replace', id, video),
-    mini: {
-      toggle: () => ipcRenderer.invoke('mini:toggle'),
-      send: (state) => {
-        ipcRenderer.send('mini:state', state)
-      },
-      onVisible: (listener) => subscribe<boolean>('mini:visible', listener),
-      onCommand: (listener) => subscribe<MiniCommand>('mini:command', listener),
-      onState: (listener) => subscribe<MiniState>('mini:state', listener),
-      command: (command) => {
-        ipcRenderer.send('mini:command', command)
-      },
-      focusMain: () => {
-        ipcRenderer.send('mini:focus')
-      },
-      close: () => {
-        ipcRenderer.send('mini:close')
-      },
-    },
-  },
+  tabAudioSource: id => ipcRenderer.invoke('equalizer:source', id),
+  getEqProfiles: () => ipcRenderer.invoke('equalizer:profiles'),
+  setEqProfiles: profiles => ipcRenderer.send('equalizer:profiles', profiles),
   getState: () => ipcRenderer.invoke('browser:get-state'),
   onState: (listener) => subscribe<BrowserState>('browser:state', listener),
   navigate: (input) => ipcRenderer.invoke('browser:navigate', input),

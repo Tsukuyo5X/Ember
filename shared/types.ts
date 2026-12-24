@@ -1,18 +1,3 @@
-import type {
-  Alternative,
-  Collections,
-  ImportProgress,
-  ImportResult,
-  LinkJob,
-  Lyrics,
-  MiniCommand,
-  MiniState,
-  MusicInit,
-  PlayerSaved,
-  SearchResult,
-  Track,
-} from './music'
-
 export type Timeframe = '15m' | '1h' | '2h' | '24h' | 'all'
 
 export type SearchEngineId = 'duckduckgo' | 'brave' | 'startpage' | 'mojeek' | 'wikipedia'
@@ -56,10 +41,10 @@ export interface TabState {
   sleeping: boolean
   canSleep: boolean
   isNewTab: boolean
-  page: 'music' | null
   pinned: boolean
   muted: boolean
   audible: boolean
+  mediaPlaying: boolean
   error: string | null
 }
 
@@ -133,41 +118,12 @@ export interface FireResult {
   cacheCleared: true
 }
 
-export interface MusicApi {
-  init(): Promise<MusicInit | null>
-  pick(kind: 'files' | 'folder'): Promise<ImportResult | null>
-  importPaths(paths: string[]): Promise<ImportResult | null>
-  pathsForFiles(files: File[]): string[]
-  remove(ids: string[]): void
-  show(id: string): void
-  lyrics(id: string, online: boolean): Promise<Lyrics>
-  save(state: PlayerSaved): void
-  onLibrary(listener: (tracks: Track[]) => void): () => void
-  onProgress(listener: (progress: ImportProgress) => void): () => void
-  addLink(url: string): Promise<{ ok: true; id: string } | { ok: false; message: string }>
-  stopLink(id: string): void
-  dismissLinks(): void
-  onLinks(listener: (jobs: LinkJob[]) => void): () => void
-  saveCollections(collections: Collections): void
-  setLoudness(id: string, loudness: number): void
-  search(query: string): Promise<{ ok: true; results: SearchResult[] } | { ok: false; message: string }>
-  alternatives(id: string): Promise<Alternative[]>
-  replace(id: string, video: string): Promise<boolean>
-  mini: {
-    toggle(): Promise<boolean>
-    send(state: MiniState): void
-    onVisible(listener: (visible: boolean) => void): () => void
-    onCommand(listener: (command: MiniCommand) => void): () => void
-    onState(listener: (state: MiniState) => void): () => void
-    command(command: MiniCommand): void
-    focusMain(): void
-    close(): void
-  }
-}
+export type EqProfile = { name: string; eq: Equalizer }
 
 export interface EmberApi {
-  openMusic(): Promise<void>
-  music: MusicApi
+  tabAudioSource(id: string): Promise<string | null>
+  getEqProfiles(): Promise<EqProfile[]>
+  setEqProfiles(profiles: EqProfile[]): void
   getState(): Promise<BrowserState>
   onState(listener: (state: BrowserState) => void): () => void
   navigate(input: string): Promise<void>

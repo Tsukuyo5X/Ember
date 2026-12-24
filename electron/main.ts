@@ -9,7 +9,6 @@ import {
   screen,
   session,
   shell,
-  webFrameMain,
 } from 'electron'
 import type {
   ContextMenuParams,
@@ -18,14 +17,13 @@ import type {
   IpcMainInvokeEvent,
   MenuItemConstructorOptions,
   WebContents,
-  WebFrameMain,
 } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isSafeExternal, isWebUrl, pageHost, resolveAddress, upgradeHttps } from '../shared/address'
 import { matchTracker, parseDomainList } from '../shared/blocklist'
-import { DEFAULT_EQ, sanitizeEq } from '../shared/eq'
+import { DEFAULT_EQ, sanitizeEq, sanitizeProfiles } from '../shared/eq'
 import { DEFAULT_PREFS, MAX_TABS, sanitizePrefs, searchTemplate } from '../shared/prefs'
 import { isTimeframe, timeframeToSince } from '../shared/privacy'
 import { DEFAULT_THEME, sanitizeTheme } from '../shared/theme'
@@ -43,9 +41,6 @@ import type {
   Theme,
   Timeframe,
 } from '../shared/types'
-import { equalizerScript } from './equalizer'
-import { closeMini, initMini, isMiniContents } from './mini'
-import { flushMusic, initMusic, musicCsp, registerMusicScheme } from './music'
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
 const DENIED_PERMISSIONS = new Set<string>([
@@ -90,11 +85,11 @@ interface Tab {
   url: string
   favicon: string | null
   isNewTab: boolean
-  page: TabState['page']
   loading: boolean
   pinned: boolean
   muted: boolean
   audible: boolean
+  mediaPlaying: boolean
   error: string | null
   fullscreen: boolean
   view: BrowserView | null
@@ -171,17 +166,15 @@ let sessionTimer: NodeJS.Timeout | null = null
 let downloadTimer: NodeJS.Timeout | null = null
 const cookieMarks = new Map<string, CookieMark>()
 
-registerMusicScheme()
 app.setName('Ember')
 if (process.platform === 'win32') app.setAppUserModelId('com.ember.browser')
 
 app.on('web-contents-created', (_event, contents) => {
   contents.on('will-attach-webview', (event) => event.preventDefault())
   contents.on('context-menu', (_menuEvent, params) => {
-    if (!isMiniContents(contents.id)) showContextMenu(contents, params)
+    showContextMenu(contents, params)
   })
   contents.on('before-input-event', (event, input) => {
-    if (isMiniContents(contents.id)) return
     if (input.type !== 'keyDown' || input.isAutoRepeat) return
     if (contents.getURL().startsWith('devtools://')) return
     handleShortcut(event, input)
@@ -214,8 +207,6 @@ if (!primaryInstance) {
     watchCookies()
     watchDownloads()
     registerIpc()
-    initMusic({ isShell, window: () => mainWindow })
-    initMini({ preload: preloadPath, dist: path.join(dirname, '../dist'), shell: () => mainWindow, isShell })
     installMenu()
     createWindow()
     openInitialTabs()
@@ -242,7 +233,6 @@ app.on('before-quit', () => {
   flushCookieMarks()
   flushSession()
   flushEqualizer()
-  flushMusic()
 })
 
 function userFile(name: string): string {
@@ -503,6 +493,9 @@ function removeBookmark(id: string) {
   publishBookmarks()
 }
 
+// Only the trusted shell can request a one-use audio stream for an audible tab.
+const pendingAudio = new WeakMap<WebContents, number>()
+
 function installNetworkControls() {
   const filter = { urls: ['*://*/*'] }
   session.defaultSession.webRequest.onBeforeRequest(filter, (details, callback) => {
@@ -535,7 +528,17 @@ function installNetworkControls() {
     })
   })
 
-  session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => {
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    if (permission === 'display-capture') {
+      const grant = pendingAudio.get(contents)
+      const origin = mainWindow?.webContents.getURL()
+      const allowed = !!grant && grant > Date.now() && equalizer.enabled &&
+        'mediaTypes' in details && !!origin && isAppUrl(origin) && details.securityOrigin === (origin.startsWith('file:') ? 'file:///' : new URL(origin).origin) &&
+        details.isMainFrame && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio'
+      if (allowed) pendingAudio.delete(contents)
+      callback(allowed)
+      return
+    }
     callback(!DENIED_PERMISSIONS.has(permission))
   })
   session.defaultSession.setPermissionCheckHandler((_contents, permission) => !DENIED_PERMISSIONS.has(permission))
@@ -551,14 +554,15 @@ function appContentSecurityPolicy(): string {
   const dev = !app.isPackaged
   const script = dev ? "script-src 'self' 'unsafe-inline'" : "script-src 'self'"
   const connect = dev
-    ? `connect-src 'self' ${musicCsp()} ws://127.0.0.1:* http://127.0.0.1:* ws://localhost:* http://localhost:*`
-    : `connect-src 'self' ${musicCsp()}`
+    ? `connect-src 'self' ws://127.0.0.1:* http://127.0.0.1:* ws://localhost:* http://localhost:*`
+    : `connect-src 'self'`
   return [
     "default-src 'self'",
+    "frame-src 'none'",
     script,
     "style-src 'self' 'unsafe-inline'",
-    `img-src 'self' data: blob: https: http: ${musicCsp()}`,
-    `media-src 'self' blob: ${musicCsp()}`,
+    `img-src 'self' data: blob: https: http:`,
+    `media-src 'self' blob:`,
     "font-src 'self' data:",
     connect,
   ].join('; ')
@@ -617,7 +621,7 @@ function tabState(tab: Tab): TabState {
   const showingPage = !!contents && !tab.isNewTab && !tab.error
   return {
     id: tab.id,
-    title: tab.page === 'music' ? 'Music' : tab.isNewTab ? 'New Tab' : tab.title || 'Loading',
+    title: tab.isNewTab ? 'New Tab' : tab.title || 'Loading',
     url: tab.isNewTab ? '' : tab.url,
     loading: showingPage ? tab.loading : false,
     canGoBack: !!contents && (tab.isNewTab || contents.navigationHistory.canGoBack()),
@@ -626,10 +630,10 @@ function tabState(tab: Tab): TabState {
     sleeping: !tab.isNewTab && !contents && !tab.error,
     canSleep: canSleep(tab),
     isNewTab: tab.isNewTab,
-    page: tab.page,
     pinned: tab.pinned,
     muted: tab.muted,
     audible: tab.audible,
+    mediaPlaying: tab.mediaPlaying,
     error: tab.isNewTab ? null : tab.error,
   }
 }
@@ -649,7 +653,7 @@ function emitNow() {
     emitQueued = false
     if (!mainWindow || mainWindow.isDestroyed()) return
     const tab = activeTab()
-    const title = tab?.page === 'music' ? 'Music - Ember' : tab && !tab.isNewTab && tab.title ? `${tab.title} - Ember` : 'Ember'
+    const title = tab && !tab.isNewTab && tab.title ? `${tab.title} - Ember` : 'Ember'
     mainWindow.setTitle(title)
     mainWindow.webContents.send('browser:state', snapshot())
   })
@@ -705,6 +709,8 @@ function releaseContents(contents: WebContents) {
 function destroyView(tab: Tab) {
   const view = tab.view
   tab.view = null
+  tab.mediaPlaying = false
+  tab.audible = false
   if (!view) return
   if (mainWindow && !mainWindow.isDestroyed() && mainWindow.getBrowserViews().includes(view)) {
     mainWindow.removeBrowserView(view)
@@ -769,14 +775,6 @@ function attachPage(tab: Tab, view: BrowserView) {
     event.preventDefault()
     callback(false)
   })
-  contents.on('dom-ready', () => {
-    if (equalizer.enabled) runEqualizer(contents.mainFrame)
-  })
-  contents.on('did-frame-finish-load', (_event, isMainFrame, processId, routingId) => {
-    if (!equalizer.enabled || isMainFrame) return
-    const frame = webFrameMain.fromId(processId, routingId)
-    if (frame) runEqualizer(frame)
-  })
   contents.on('did-start-loading', () => {
     tab.loading = true
     tab.error = null
@@ -817,7 +815,17 @@ function attachPage(tab: Tab, view: BrowserView) {
     showActive()
     emitNow()
   })
+  // Chromium's audibility threshold misses quiet media. Start routing at playback.
+  const mediaChanged = (playing: boolean) => {
+    if (tab.view !== view || tab.mediaPlaying === playing) return
+    tab.mediaPlaying = playing
+    if (!tab.audible) emitNow()
+  }
+  contents.on('media-started-playing', () => mediaChanged(true))
+  contents.on('media-paused', () => mediaChanged(false))
+  contents.on('did-navigate', () => mediaChanged(false))
   contents.on('audio-state-changed', (audioEvent) => {
+    if (tab.view !== view) return
     tab.audible = audioEvent.audible
     emitNow()
   })
@@ -869,11 +877,11 @@ function blankTab(): Tab {
     url: '',
     favicon: null,
     isNewTab: true,
-    page: null,
     loading: false,
     pinned: false,
     muted: false,
     audible: false,
+    mediaPlaying: false,
     error: null,
     fullscreen: false,
     view: null,
@@ -989,14 +997,12 @@ function cycle(backward: boolean) {
 async function loadInTab(tab: Tab, input: string) {
   const resolved = resolveAddress(input, searchTemplate(prefs.search), prefs.httpsOnly)
   if (!resolved) return
-  if (resolved === 'ember://newtab' || resolved === 'ember://music') {
-    const music = resolved === 'ember://music'
+  if (resolved === 'ember://newtab') {
     tab.isNewTab = true
-    tab.page = music ? 'music' : null
     tab.loading = false
     tab.error = null
     tab.url = ''
-    tab.title = music ? 'Music' : 'New Tab'
+    tab.title = 'New Tab'
     showActive()
     emitNow()
     scheduleSession()
@@ -1004,7 +1010,6 @@ async function loadInTab(tab: Tab, input: string) {
   }
   if (!isWebUrl(resolved)) return
   tab.isNewTab = false
-  tab.page = null
   tab.error = null
   tab.url = resolved
   tab.loading = true
@@ -1018,20 +1023,6 @@ async function loadInTab(tab: Tab, input: string) {
     tab.loading = false
     emitNow()
   }
-}
-
-function openMusic() {
-  const existing = tabs.find((tab) => tab.page === 'music')
-  if (existing) {
-    switchTab(existing.id)
-    return
-  }
-  const active = activeTab()
-  if (active && active.isNewTab && !active.page) {
-    void loadInTab(active, 'ember://music')
-    return
-  }
-  createTab('ember://music')
 }
 
 function navigate(input: string) {
@@ -1048,7 +1039,6 @@ function back() {
     if (tab.isNewTab) {
       if (!isWebUrl(contents.getURL())) return
       tab.isNewTab = false
-      tab.page = null
       tab.error = null
       tab.url = contents.getURL()
       tab.title = contents.getTitle() || tab.url
@@ -1058,7 +1048,6 @@ function back() {
       return
     }
     tab.isNewTab = false
-    tab.page = null
     tab.error = null
     if (isWebUrl(contents.getURL())) tab.url = contents.getURL()
     if (contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack()
@@ -1114,7 +1103,6 @@ function openInitialTabs() {
     const tab = blankTab()
     tab.pinned = item.pinned
     tab.isNewTab = false
-    tab.page = null
     tab.url = item.url
     tab.title = item.title
     tab.muted = item.muted
@@ -1492,22 +1480,8 @@ async function burn(timeframe: Timeframe): Promise<FireResult> {
   }
 }
 
-function runEqualizer(frame: WebFrameMain) {
-  try {
-    if (frame.isDestroyed() || !isWebUrl(frame.url)) return
-    void frame.executeJavaScript(equalizerScript(equalizer)).catch(() => {})
-  } catch {
-    // The frame can be torn down between lookup and injection.
-  }
-}
-
 function applyEqualizer(next: Equalizer) {
   equalizer = next
-  for (const tab of tabs) {
-    const contents = tab.view?.webContents
-    if (!contents || contents.isDestroyed()) continue
-    for (const frame of contents.mainFrame.framesInSubtree) runEqualizer(frame)
-  }
   if (equalizerTimer) clearTimeout(equalizerTimer)
   equalizerTimer = setTimeout(flushEqualizer, 400)
 }
@@ -1554,9 +1528,6 @@ function registerIpc() {
   })
   ipcMain.handle('browser:back', (event) => {
     if (isShell(event)) back()
-  })
-  ipcMain.handle('browser:music', (event) => {
-    if (isShell(event)) openMusic()
   })
   ipcMain.handle('browser:forward', (event) => {
     if (isShell(event)) forward()
@@ -1643,6 +1614,27 @@ function registerIpc() {
     writeJson(userFile('prefs.json'), prefs)
     if (previous !== prefs.restoreSession) flushSession()
     return prefs
+  })
+  ipcMain.handle('equalizer:source', (event, id) => {
+    if (!isShell(event) || !equalizer.enabled) return null
+    const tab = tabs.find(t => t.id === id)
+    const contents = tab?.view?.webContents
+    if (!tab || (!tab.audible && !tab.mediaPlaying) || tab.muted || !contents || contents.isDestroyed()) return null
+    const source = contents.getMediaSourceId(event.sender)
+    pendingAudio.set(contents, Date.now() + 5000)
+    return source
+  })
+  ipcMain.handle('equalizer:profiles', event => {
+    if (!isShell(event)) return []
+    const file = userFile('eq-profiles.json')
+    if (fs.existsSync(file)) return sanitizeProfiles(readJson(file))
+    const old = readJson(userFile('music/collections.json')) as { profiles?: unknown } | null
+    const profiles = sanitizeProfiles(old?.profiles)
+    writeJson(file, profiles)
+    return profiles
+  })
+  ipcMain.on('equalizer:profiles', (event, profiles) => {
+    if (isShell(event)) writeJson(userFile('eq-profiles.json'), sanitizeProfiles(profiles))
   })
   ipcMain.handle('equalizer:get', (event) => (isShell(event) ? equalizer : DEFAULT_EQ))
   ipcMain.on('equalizer:set', (event, value: unknown) => {
@@ -1979,7 +1971,6 @@ function createWindow() {
   mainWindow.on('close', saveWindow)
   mainWindow.on('closed', () => {
     mainWindow = null
-    closeMini()
   })
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show()

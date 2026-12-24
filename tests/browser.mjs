@@ -12,6 +12,11 @@ const profile = mkdtempSync(join(tmpdir(), 'ember-smoke-'))
 const saved = join(profile, 'session.json')
 const hits = []
 const server = createServer((req, res) => {
+  if (req.url === '/click.wav') {
+    res.setHeader('Content-Type', 'audio/wav')
+    res.end(readFileSync(clickSound))
+    return
+  }
   if (/^\/page\d+$/.test(req.url)) hits.push(req.url)
   res.setHeader('Content-Type', 'text/html')
   res.end('<title>Test ' + req.url + '</title><p>Local page</p>')
@@ -131,106 +136,124 @@ async function checkCrowdedStrip(page, instance) {
   console.log('Edge scrolling and pinned tab reordering passed')
 }
 
-async function checkMusic() {
+const clickSound = join(process.env.WINDIR ?? '', 'Media', 'Windows Information Bar.wav')
+
+async function checkEq(page, instance) {
+  assert.equal(await page.getByRole('button', {name:'Music', exact:true}).count(), 0)
+  assert.equal(await page.evaluate(() => 'music' in window.ember), false)
   const dir = join(profile, 'music')
-  mkdirSync(dir, { recursive: true })
-  const tracks = Array.from({ length: 602 }, (_, i) => ({
-    id: (i + 1).toString(16).padStart(20, '0'), title: 'Test song ' + i, artist: 'Test artist',
-    duration: 100, path: join(dir, i + '.wav'),
-  }))
-  const [a, b] = tracks.map(t => t.id)
-  const seed = (name, data) => writeFileSync(join(dir, name + '.json'), JSON.stringify(data))
-  seed('library', tracks)
-  seed('collections', { playlists: [{id:'0123456789abcdef', name:'Duplicates', ids:[a, b, a]}], favorites: [a, b], plays: { [a]: 4, bad: -1 } })
-  seed('player', { queue: [a, ...tracks.map(t => t.id)], index: 0, normalize: false })
-  await run(async page => {
-    // Test the player's event handling without reading files or producing audio.
-    await page.addInitScript(() => {
-      window.Audio = class extends EventTarget {
-        paused = true
-        currentTime = 0
-        duration = 100
-        load() {}
-        removeAttribute() {}
-        pause() { this.paused = true; this.dispatchEvent(new Event('pause')) }
-        async play() {
-          this.paused = false
-          window.testDeck = this
-          this.dispatchEvent(new Event('play'))
-          this.dispatchEvent(new Event('playing'))
-        }
-      }
-    })
-    await page.reload()
-    const click = name => page.getByRole('button', {name, exact:true}).first().click({timeout:3000})
-    const nav = name => page.locator('.music-nav').getByRole('button', {name, exact:true}).click({timeout:3000})
-    await click('Equalizer')
-    await page.getByText('Bass boost', {exact:true}).click()
-    await page.getByLabel('EQ profile name').fill('Desk')
-    await click('Save profile')
-    await click('Reset')
-    await page.getByLabel('Load EQ profile').selectOption('Desk')
-    assert.equal(await page.getByLabel('31Hz gain').inputValue(), '6')
-    await click('Equalizer, on')
-    await click('Music')
-    await nav('Queue')
-    await page.getByText('1–100 of 602').waitFor({timeout:2500})
-    await page.getByText('Next', {exact:true}).click()
-    await page.getByText('101–200 of 602').waitFor()
-    await page.getByLabel('Search queue').fill('Test song 601')
-    await click('Remove Test song 601 from the queue')
-    await page.getByText('No matching songs.').waitFor()
-    await page.getByLabel('Search queue').fill('')
-    await click('Shuffle')
-    await page.getByText('1–100 of 601').waitFor()
-    await nav('Listening stats')
-    await page.getByText('4 plays', {exact:true}).waitFor()
-    await page.getByText('Unplayed favorites', {exact:true}).click()
-    await page.getByText('1 play', {exact:true}).waitFor()
-    await page.evaluate(() => {
-      window.testDeck.dispatchEvent(new Event('playing'))
-      window.testDeck.currentTime = 2
-      window.testDeck.dispatchEvent(new Event('timeupdate'))
-    })
-    await click('Pause history')
-    await page.getByText('Most played', {exact:true}).click()
-    await page.getByText('Resume history').waitFor()
-    await nav('Playlists')
-    await click('Play Duplicates')
-    await nav('Queue')
-    await page.locator('.queue-row').nth(2).waitFor({timeout:2000})
-    assert.equal(await page.locator('.queue-row').getByText('Test song 0', {exact:true}).count(), 2)
-    await waitUntil(async () => (await page.evaluate(() => window.ember.music.init())).collections.privateListening, 'pause history')
-  })
-  const stored = JSON.parse(readFileSync(join(dir, 'collections.json')))
-  assert.deepEqual(stored.plays, { [a]:4, [b]:1 })
-  assert.equal(stored.profiles[0].name, 'Desk')
-  assert.equal(stored.privateListening, true)
-  seed('player', {})
-  await run(async page => {
-    const click = name => page.getByRole('button', {name, exact:true}).first().click({timeout:3000})
-    await page.locator('button[aria-label^="Equalizer"]').click()
-    await page.getByLabel('Load EQ profile').selectOption('Desk')
-    await click('Delete profile')
-    await click('Confirm deletion')
-    await click('Equalizer, on')
-    await click('Music')
-    await click('Listening stats')
-    await click('Resume history')
-    await click('Clear history')
-    await click('Clear plays and recently played')
-    await page.getByText(/0 plays ·/).waitFor()
-  })
-  const reset = JSON.parse(readFileSync(join(dir, 'collections.json')))
-  assert.deepEqual(reset.plays, {})
-  assert.deepEqual(reset.recent, [])
-  assert.equal(reset.profiles.length, 0)
-  assert.equal(reset.privateListening, false)
-  assert.deepEqual(reset.favorites, [a,b])
-  console.log('EQ profile, long queue, shuffle, stats, smart playlists and private listening passed')
+  mkdirSync(dir, {recursive:true})
+  writeFileSync(join(dir, 'collections.json'), JSON.stringify({ profiles: [{name:'Legacy', eq:{enabled:true}}] }))
+  const click = name => page.getByRole('button', {name, exact:true}).first().click({timeout:3000})
+  await click('Equalizer')
+  await page.getByLabel('Load EQ profile').selectOption('Legacy')
+  await page.getByText('Bass boost', {exact:true}).click()
+  await page.getByLabel('EQ profile name').fill('Desk')
+  await click('Save profile')
+  await click('Reset')
+  await page.getByLabel('Load EQ profile').selectOption('Desk')
+  assert.equal(await page.getByLabel('31Hz gain').inputValue(), '6')
+  await click('Equalizer, on')
+  if (existsSync(clickSound)) await checkTabAudio(page, instance)
+  console.log('Player removal, legacy profile import and EQ controls passed')
 }
 
-// Ask Windows which areas initiate a native title-bar drag without moving the pointer.
+async function checkTabAudio(page, instance) {
+  // Exercise Chromium's real tab audio path with an existing Windows UI effect.
+  await page.evaluate(() => {
+    const create = AudioContext.prototype.createMediaStreamSource
+    window.inputs = []
+    const filter = AudioContext.prototype.createBiquadFilter
+    window.filters = []
+    AudioContext.prototype.createBiquadFilter = function() {
+      const node = filter.call(this)
+      window.filters.push(node)
+      return node
+    }
+    const compressor = AudioContext.prototype.createDynamicsCompressor
+    AudioContext.prototype.createDynamicsCompressor = function() {
+      const limiter = compressor.call(this)
+      window.afterEQ = this.createAnalyser()
+      limiter.connect(window.afterEQ)
+      return limiter
+    }
+    AudioContext.prototype.createMediaStreamSource = function(stream) {
+      const source = create.call(this, stream)
+      const analyser = this.createAnalyser()
+      source.connect(analyser)
+      window.inputs.push({ stream, analyser })
+      return source
+    }
+  })
+  await page.evaluate(url => window.ember.navigate(url), origin + '/page54')
+  await ready(page, '/page54')
+  await instance.evaluate(async ({webContents}) => {
+    const page = webContents.getAllWebContents().find(c => c.getURL().endsWith('/page54'))
+    await page.executeJavaScript(`(async () => {
+      window.sound = new Audio('/click.wav')
+      sound.loop = true
+      sound.volume = 0.003
+      await sound.play()
+    })()`, true)
+  })
+  await page.waitForFunction(() => {
+    const probe = window.inputs[0]
+    if (!probe) return false
+    const samples = new Float32Array(probe.analyser.fftSize)
+    probe.analyser.getFloatTimeDomainData(samples)
+    return samples.some(n => n !== 0)
+  }, null, {timeout:5000})
+  const id = (await getState(page)).activeTabId
+  await page.evaluate(id => window.ember.muteTab(id), id)
+  await page.waitForFunction(() => !window.inputs[0].stream.active)
+  await page.evaluate(id => window.ember.muteTab(id), id)
+  await page.waitForFunction(() => window.inputs.length > 1 && window.inputs.at(-1).stream.active)
+  await page.evaluate(url => window.ember.createTab(url), origin + '/page55')
+  await ready(page, '/page55')
+  await instance.evaluate(async ({webContents}) => {
+    const tab = webContents.getAllWebContents().find(c => c.getURL().endsWith('/page55'))
+    await tab.executeJavaScript(`new Promise(resolve => {
+      const frame = document.createElement('iframe')
+      frame.onload = () => resolve(true)
+      frame.src = location.origin.replace('127.0.0.1','localhost') + '/embedded'
+      document.body.appendChild(frame)
+    })`)
+    await tab.mainFrame.frames[0].executeJavaScript(`(async () => {
+      const sound = window.sound = new Audio('/click.wav')
+      const audio = window.context = new AudioContext()
+      audio.createMediaElementSource(sound).connect(audio.destination)
+      await audio.resume()
+      sound.loop = true
+      sound.volume = 0.035
+      await sound.play()
+    })()`, true)
+  })
+  await page.waitForFunction(() => {
+    const live = window.inputs.filter(input => input.stream.active)
+    if (live.length !== 2 || live[0].analyser.context !== live[1].analyser.context) return false
+    const samples = new Float32Array(2048)
+    live[1].analyser.getFloatTimeDomainData(samples)
+    if (!samples.some(n => n !== 0)) return false
+    window.afterEQ.getFloatTimeDomainData(samples)
+    return samples.some(n => n !== 0)
+  }, null, {timeout:5000})
+  await page.getByRole('button',{name:'Equalizer, on'}).click()
+  const graph = await page.evaluate(() => {
+    const ctx = window.afterEQ.context
+    const bands = window.filters.filter(node => node.context === ctx)
+    return { bands:bands.map(node => node.gain.value),
+      kinds:window.inputs.filter(i => i.stream.active).flatMap(i => i.stream.getTracks().map(track => track.kind)) }
+  })
+  assert.deepEqual(graph, { bands:[6,5,4,2,0,0,0,0,0,0], kinds:['audio','audio'] })
+  await page.getByText('Treble boost', {exact:true}).click()
+  await page.waitForFunction(() => window.filters.at(-1).gain.value > 5.9)
+  await page.locator('.eq [role="switch"]').click()
+  await page.waitForFunction(() => window.inputs.every(input => !input.stream.active) && window.afterEQ.context.state === 'closed')
+  await page.evaluate(id => window.ember.closeTab(id), id)
+  await page.evaluate(() => window.ember.getState().then(s => window.ember.closeTab(s.activeTabId)))
+  console.log('Quiet audio, simultaneous tabs, embedded Web Audio, mute and EQ bypass passed')
+}
+
 async function checkTabStrip(page, instance) {
   const points = await page.evaluate(() => {
     const rect = selector => document.querySelector(selector).getBoundingClientRect()
@@ -369,15 +392,20 @@ try {
     const state = await getState(page)
     assert.equal(state.tabs.length, 1)
     assert.equal(state.tabs[0].isNewTab, true)
-    await page.locator('[aria-label="Music"]').click()
-    await page.locator('.music-page').waitFor()
+    await checkEq(page, instance)
     await page.locator('[aria-label="Settings"]').click()
     const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)))
     await page.getByText(`Ember ${version} by Tsukuyo`).waitFor({state:'attached'})
   })
-  await checkMusic()
+  await run(async page => {
+    await page.locator('button[aria-label^="Equalizer"]').click()
+    await page.getByLabel('Load EQ profile').selectOption('Desk')
+    await page.getByText('Delete profile', {exact:true}).click()
+    await page.getByText('Confirm deletion', {exact:true}).click()
+    await page.waitForFunction(async () => (await window.ember.getEqProfiles()).length === 1)
+  })
   assert.deepEqual(errors, [])
-  console.log('Clean restart, Music and Settings passed')
+  console.log('Clean restart, EQ profiles and Settings passed')
 } finally {
   server.close()
   rmSync(profile, {recursive:true, force:true, maxRetries:5})

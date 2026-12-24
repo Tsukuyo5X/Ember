@@ -1,39 +1,50 @@
-import { music, useMusic } from '../music/store'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { EQ_FREQUENCIES, EQ_MAX_GAIN, EQ_PRESETS, EQ_Q, frequencyLabel, gainLabel, presetEq } from '../../shared/eq'
-import type { Equalizer } from '../../shared/types'
+import type { EqProfile, Equalizer } from '../../shared/types'
 
 const CURVE_POINTS = 160
 const CURVE_RANGE = 15
 const SAMPLE_RATE = 48000
 
-let curveContext: OfflineAudioContext | null = null
+// Keep one response per band. A slider drag only recalculates the changed band.
+function createCurve() {
+  const context = new OfflineAudioContext(1, 128, SAMPLE_RATE)
+  const frequencies = Float32Array.from({ length: CURVE_POINTS }, (_, i) =>
+    31.25 * 2 ** ((i / (CURVE_POINTS - 1)) * 10 - 0.5))
+  const magnitude = new Float32Array(CURVE_POINTS)
+  const phase = new Float32Array(CURVE_POINTS)
+  const bands = EQ_FREQUENCIES.map((frequency, i) => {
+    const filter = context.createBiquadFilter()
+    filter.type = i === 0 ? 'lowshelf' : i === EQ_FREQUENCIES.length - 1 ? 'highshelf' : 'peaking'
+    filter.frequency.value = frequency
+    filter.Q.value = EQ_Q
+    return { filter, response: new Float32Array(CURVE_POINTS), gain: 0 }
+  })
+  return (eq: Equalizer) => {
+    const total = new Array<number>(CURVE_POINTS).fill(eq.preamp)
+    bands.forEach((band, i) => {
+      const gain = eq.bands[i] ?? 0
+      if (!gain) return
+      if (band.gain !== gain) {
+        band.gain = gain
+        band.filter.gain.value = gain
+        band.filter.getFrequencyResponse(frequencies, magnitude, phase)
+        for (let j = 0; j < CURVE_POINTS; j++) band.response[j] = 20 * Math.log10(Math.max(magnitude[j], 1e-6))
+      }
+      for (let j = 0; j < CURVE_POINTS; j++) total[j] += band.response[j]
+    })
+    return total
+  }
+}
 
-function responseCurve(eq: Equalizer): number[] | null {
+let curveFor: ReturnType<typeof createCurve> | undefined
+function responseCurve(eq: Equalizer) {
   try {
-    curveContext ??= new OfflineAudioContext(1, 128, SAMPLE_RATE)
+    curveFor ??= createCurve()
+    return curveFor(eq)
   } catch {
     return null
   }
-  const frequencies = new Float32Array(CURVE_POINTS)
-  for (let index = 0; index < CURVE_POINTS; index += 1) {
-    frequencies[index] = 31.25 * 2 ** ((index / (CURVE_POINTS - 1)) * 10 - 0.5)
-  }
-  const total = new Array<number>(CURVE_POINTS).fill(eq.preamp)
-  const magnitude = new Float32Array(CURVE_POINTS)
-  const phase = new Float32Array(CURVE_POINTS)
-  EQ_FREQUENCIES.forEach((frequency, band) => {
-    const filter = curveContext!.createBiquadFilter()
-    filter.type = band === 0 ? 'lowshelf' : band === EQ_FREQUENCIES.length - 1 ? 'highshelf' : 'peaking'
-    filter.frequency.value = frequency
-    filter.Q.value = EQ_Q
-    filter.gain.value = eq.bands[band] ?? 0
-    filter.getFrequencyResponse(frequencies, magnitude, phase)
-    for (let index = 0; index < CURVE_POINTS; index += 1) {
-      total[index] += 20 * Math.log10(Math.max(magnitude[index], 1e-6))
-    }
-  })
-  return total
 }
 
 interface EqualizerBarProps {
@@ -65,7 +76,7 @@ export function EqualizerBar({ eq, onChange }: EqualizerBarProps) {
         <div className="mr-auto min-w-0">
           <p className="text-sm font-semibold">Equalizer</p>
           <p className="mt-0.5 text-xs text-[var(--muted)]">
-            Shapes the sound of videos and music in every tab. Moving a slider turns it on.
+            Adjusts audio across all tabs. Moving a slider turns it on.
           </p>
         </div>
         <button
@@ -136,7 +147,20 @@ export function EqualizerBar({ eq, onChange }: EqualizerBarProps) {
 }
 
 function Profiles({ eq, onChange }: EqualizerBarProps) {
-  const { ready, collections: { profiles } } = useMusic()
+  const [items, setItems] = useState<EqProfile[] | null>(null)
+  const ready = items !== null
+  const profiles = items ?? []
+  useEffect(() => {
+    let active = true
+    void window.ember?.getEqProfiles().then(list => { if (active) setItems(list) })
+    return () => { active = false }
+  }, [])
+  function saveProfile(name: string, settings?: Equalizer) {
+    const next = profiles.filter(p => p.name !== name)
+    if (settings) next.unshift({ name, eq: { ...settings, enabled: true } })
+    window.ember?.setEqProfiles(next)
+    setItems(next)
+  }
   const [name, setName] = useState('')
   const [confirm, setConfirm] = useState(false)
   const key = name.trim()
@@ -145,7 +169,7 @@ function Profiles({ eq, onChange }: EqualizerBarProps) {
     <form className="mt-3 flex flex-wrap items-center gap-2 text-xs" onSubmit={event => {
       event.preventDefault()
       if (!ready || !key || (!exists && profiles.length >= 32)) return
-      music.saveProfile(key, eq)
+      saveProfile(key, eq)
       setConfirm(false)
     }}>
       <select className="rounded bg-[var(--elevated)] p-2" aria-label="Load EQ profile" value={exists ? key : ''}
@@ -165,7 +189,7 @@ function Profiles({ eq, onChange }: EqualizerBarProps) {
       </button>
       {exists && <button type="button" className="linkish" onClick={() => {
         if (!confirm) return setConfirm(true)
-        music.saveProfile(key)
+        saveProfile(key)
         setName('')
         setConfirm(false)
       }}>{confirm ? 'Confirm deletion' : 'Delete profile'}</button>}

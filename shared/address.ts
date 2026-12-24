@@ -75,7 +75,7 @@ export function resolveAddress(input: string, searchBase = DEFAULT_SEARCH, https
 
   if (/^ember:\/\//i.test(value)) {
     const page = value.toLowerCase()
-    return page === 'ember://newtab' || page === 'ember://music' ? page : null
+    return page === 'ember://newtab' ? page : null
   }
 
   if (/^(javascript|data|file|vbscript|blob|chrome|chrome-extension|edge|about):/i.test(value)) {

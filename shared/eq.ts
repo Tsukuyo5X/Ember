@@ -1,4 +1,4 @@
-import type { EqPresetId, Equalizer } from './types'
+import type { EqPresetId, EqProfile, Equalizer } from './types'
 
 export const EQ_FREQUENCIES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000] as const
 export const EQ_MAX_GAIN = 12
@@ -45,6 +45,12 @@ export function sanitizeEq(input: unknown): Equalizer {
   const preset =
     raw.preset === 'custom' || EQ_PRESETS.some((item) => item.id === raw.preset) ? (raw.preset as Equalizer['preset']) : 'custom'
   return { enabled: raw.enabled === true, preset, preamp: clampGain(raw.preamp), bands }
+}
+
+export function sanitizeProfiles(raw: unknown): EqProfile[] {
+  if (!Array.isArray(raw)) return []
+  return raw.slice(0, 32).filter(p => typeof p?.name === 'string' && p.name.trim())
+    .map(p => ({ name: p.name.trim().slice(0, 40), eq: sanitizeEq(p.eq) }))
 }
 
 export function frequencyLabel(frequency: number): string {
