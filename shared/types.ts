@@ -25,6 +25,7 @@ export interface Preferences {
   httpsOnly: boolean
   density: Density
   textSize: TextSize
+  wallpaper: 'dusk' | 'plain'
   bookmarkBar: boolean
   restoreSession: boolean
   shortcuts: Shortcut[]

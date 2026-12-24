@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { MAX_TABS, searchName, searchTemplate } from '../shared/prefs'
 import { DEFAULT_EQ } from '../shared/eq'
 import type {
@@ -7,7 +7,6 @@ import type {
   EmberApi,
   Equalizer,
   FindState,
-  HistoryItem,
   Preferences,
   Suggestion,
   Theme,
@@ -24,6 +23,7 @@ import {
   CloseIcon,
   EqualizerIcon,
   FindIcon,
+  EmberMark,
   FlameIcon,
   ForwardIcon,
   HomeIcon,
@@ -42,13 +42,14 @@ import {
 } from './components/icons'
 import { startTabDrag } from './tabDrag'
 import { TabPanel } from './components/TabPanel'
-import { LibraryPanel } from './components/LibraryPanel'
 import { syncTabAudio, stopTabAudio } from './tabAudio'
 import { NewTab } from './components/NewTab'
-import { SettingsPanel } from './components/SettingsPanel'
 import { Suggestions } from './components/Suggestions'
 import { PANEL_WIDTH } from './constants'
 import { applyChrome, applyTheme } from './theme'
+
+const SettingsPanel = lazy(() => import('./components/SettingsPanel').then(m => ({ default: m.SettingsPanel })))
+const LibraryPanel = lazy(() => import('./components/LibraryPanel').then(m => ({ default: m.LibraryPanel })))
 
 const EMPTY_STATE: BrowserState = {
   tabs: [],
@@ -71,7 +72,7 @@ const RANGE_LABEL: Record<Timeframe, string> = {
   all: 'everything stored',
 }
 
-type Panel = 'tabs' | 'settings' | 'library' | null
+type Panel = 'tabs' | 'settings' | 'library' | 'bookmarks' | null
 
 export function App({ initialTheme, initialPrefs }: { initialTheme: Theme; initialPrefs: Preferences }) {
   const ember = window.ember
@@ -107,7 +108,6 @@ function Browser({
   const [blockNote, setBlockNote] = useState('')
   const [savingBlocks, setSavingBlocks] = useState(false)
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([])
-  const [recent, setRecent] = useState<HistoryItem[]>([])
   const [findOpen, setFindOpen] = useState(false)
   const [findNonce, setFindNonce] = useState(0)
   const [findQuery, setFindQuery] = useState('')
@@ -128,14 +128,11 @@ function Browser({
   useEffect(() => { syncTabAudio(ember, browser.tabs, eq) }, [ember, browser.tabs, eq])
   useEffect(() => stopTabAudio, [])
 
-  useEffect(() => {
-    applyTheme(theme)
-    ember.setTheme(theme)
-  }, [ember, theme])
-
-  useEffect(() => {
-    applyChrome(prefs)
-  }, [prefs])
+  function updateTheme(next: Theme) {
+    applyTheme(next)
+    setTheme(next)
+    ember.setTheme(next)
+  }
 
   useEffect(() => {
     let alive = true
@@ -194,17 +191,6 @@ function Browser({
   useEffect(() => {
     if (!editing) setDraft(active?.url ?? '')
   }, [active?.id, active?.url, editing])
-
-  useEffect(() => {
-    if (!active?.isNewTab) return
-    let alive = true
-    void ember.getHistory('').then((items) => {
-      if (alive) setRecent(items.slice(0, 6))
-    })
-    return () => {
-      alive = false
-    }
-  }, [ember, active?.isNewTab, browser.historyCount])
 
   useEffect(() => {
     if (panel !== 'settings') return
@@ -283,9 +269,13 @@ function Browser({
   useLayoutEffect(() => {
     const node = chromeRef.current
     if (!node) return
+    let height = -1
     const send = () => {
+      const next = Math.ceil(node.getBoundingClientRect().height)
+      if (height === next) return
+      height = next
       ember.setInsets({
-        top: Math.ceil(node.getBoundingClientRect().height),
+        top: height,
         right: panel ? PANEL_WIDTH : 0,
         bottom: 0,
         left: 0,
@@ -322,8 +312,6 @@ function Browser({
   }
 
   async function updatePrefs(next: Preferences) {
-    setPrefs(next)
-    applyChrome(next)
     const saved = await ember.setPrefs(next)
     setPrefs(saved)
     applyChrome(saved)
@@ -409,90 +397,19 @@ function Browser({
     void ember.navigate(input)
   }
 
+  function toggleShield() {
+    setShieldOpen(open => !open)
+    setFireOpen(false)
+    setEqOpen(false)
+    setConfirmAll(false)
+  }
+
   return (
     <div className="flex h-full flex-col bg-[var(--bg)] text-[var(--text)]">
       <header ref={chromeRef} className="relative shrink-0 bg-[var(--chrome)]">
         <div className="drag flex h-[var(--row)] items-end gap-2 pl-3">
-          <div className="mb-2 flex items-center gap-2 pr-1">
-            <FlameIcon className="h-4 w-4 text-[var(--accent)]" />
-            <span className="font-serif text-[17px] leading-none">Ember</span>
-          </div>
-          <div className="tabs drag mr-12 flex min-w-0 flex-1 items-end gap-1 overflow-x-auto pb-1.5" role="tablist">
-            {browser.tabs.map((tab, index) => {
-              const selected = tab.id === browser.activeTabId
-              return (
-                <div
-                  key={tab.id}
-                  role="tab"
-                  aria-selected={selected}
-                  tabIndex={0}
-                  className="tab no-drag"
-                  data-tab-id={tab.id}
-                  data-active={selected}
-                  onPointerDown={(event) => startTabDrag(event, ember)}
-                  onDragStart={(event) => event.preventDefault()}
-                  data-pinned={tab.pinned}
-                  data-muted={tab.muted}
-                  title={tab.sleeping ? 'Sleeping · ' + tab.title : tab.title}
-                  onClick={() => void ember.switchTab(tab.id)}
-                  onAuxClick={(event) => {
-                    if (event.button === 1) void ember.closeTab(tab.id)
-                  }}
-                  onContextMenu={(event) => {
-                    event.preventDefault()
-                    ember.showTabMenu(tab.id, event.clientX, event.clientY)
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.target !== event.currentTarget) return
-                    if (event.ctrlKey && event.shiftKey && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
-                      event.preventDefault()
-                      const target = browser.tabs[index + (event.key === 'ArrowLeft' ? -1 : 1)]
-                      if (target && target.pinned === tab.pinned) {
-                        const node = event.currentTarget
-                        void ember.moveTab(tab.id, target.id).then(() => requestAnimationFrame(() => {
-                          node.focus({ preventScroll: true })
-                          node.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-                        }))
-                      }
-                    } else if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault()
-                      void ember.switchTab(tab.id)
-                    }
-                  }}
-                >
-                  {tab.sleeping ? (
-                    <span className="favicon text-xs text-[var(--muted)]" aria-label="Sleeping">Zz</span>
-                  ) : (
-                    tab.favicon && <Favicon src={tab.favicon} />
-                  )}
-                  <span className="label min-w-0 flex-1 truncate text-left text-[13px]">{tab.title}</span>
-                  {(tab.audible || tab.muted) && (
-                    <span className="audio">{tab.muted ? <MuteIcon /> : <VolumeIcon />}</span>
-                  )}
-                  <button
-                    type="button"
-                    className="close"
-                    aria-label={`Close ${tab.title}`}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      void ember.closeTab(tab.id)
-                    }}
-                  >
-                    <CloseIcon />
-                  </button>
-                </div>
-              )
-            })}
-            <button
-              type="button"
-              className="tab-add no-drag"
-              aria-label="New tab"
-              disabled={browser.tabs.length >= MAX_TABS}
-              onClick={() => void ember.createTab()}
-            >
-              <PlusIcon />
-            </button>
-          </div>
+          <div className="app-mark" title="Ember"><EmberMark /></div>
+          <TabStrip tabs={browser.tabs} activeId={browser.activeTabId} ember={ember} />
           <button className="icon-btn no-drag mb-1 text-xs tabular-nums" title="Search tabs (Ctrl+Shift+A)"
             aria-label="Search tabs" aria-expanded={panel === 'tabs'} data-open={panel === 'tabs'}
             onClick={() => openPanel('tabs')}>
@@ -518,10 +435,7 @@ function Browser({
             </button>
           </div>
         </div>
-        {prefs.bookmarkBar && (
-          <BookmarkBar items={bookmarks} onOpen={go} onNewTab={(url) => void ember.createTab(url)} />
-        )}
-        <div className="no-drag flex items-center gap-1.5 overflow-x-auto bg-[var(--elevated)] px-2 py-1.5">
+        <div className="toolbar no-drag">
           <button type="button" className="icon-btn" aria-label="Back" disabled={!active?.canGoBack} onClick={() => void ember.back()}>
             <BackIcon />
           </button>
@@ -559,6 +473,7 @@ function Browser({
               urlRef.current?.blur()
             }}
           >
+            {(editing || secure === 'none') && <FindIcon className="address-icon" />}
             {!editing && secure !== 'none' && (
               <span className="secure" data-kind={secure}>
                 {secure === 'https' ? 'Secure' : 'Not secure'}
@@ -622,28 +537,14 @@ function Browser({
             aria-expanded={shieldOpen}
             aria-label="Shield"
             title="Shield"
-            onClick={() => {
-              setShieldOpen((open) => !open)
-              setFireOpen(false)
-              setEqOpen(false)
-              setConfirmAll(false)
-            }}
+            onClick={toggleShield}
           >
             <ShieldIcon />
             {browser.blockedCount > 0 && (
               <span className="text-xs font-semibold tabular-nums">{browser.blockedCount}</span>
             )}
           </button>
-          <button type="button" className="fire-btn" data-open={fireOpen} aria-expanded={fireOpen} onClick={() => {
-            setFireOpen((open) => !open)
-            setShieldOpen(false)
-            setEqOpen(false)
-            setConfirmAll(false)
-            setFireMessage(null)
-          }}>
-            <FlameIcon />
-            Fire
-          </button>
+          <span className="tool-divider" />
           <button
             type="button"
             className="icon-btn"
@@ -680,10 +581,10 @@ function Browser({
           <button
             type="button"
             className="icon-btn"
-            data-open={panel === 'library'}
+            data-open={panel === 'library' || panel === 'bookmarks'}
             aria-label="Library"
             title="Library"
-            onClick={() => openPanel('library')}
+            onClick={() => panel === 'bookmarks' ? setPanel(null) : openPanel('library')}
           >
             <LibraryIcon />
           </button>
@@ -692,12 +593,23 @@ function Browser({
             className="icon-btn"
             data-open={panel === 'settings'}
             aria-expanded={panel === 'settings'}
+            title="Settings"
             aria-label="Settings"
             onClick={() => openPanel('settings')}
           >
             <SettingsIcon />
           </button>
+          <button type="button" className="fire-btn" title="Clear browsing data" data-open={fireOpen} aria-expanded={fireOpen} onClick={() => {
+            setFireOpen(open => !open)
+            setShieldOpen(false)
+            setEqOpen(false)
+            setConfirmAll(false)
+            setFireMessage(null)
+          }}>
+            <FlameIcon />Fire
+          </button>
         </div>
+        {prefs.bookmarkBar && <BookmarkBar items={bookmarks} onOpen={go} onNewTab={url => void ember.createTab(url)} />}
         {showSuggestions && <Suggestions rows={rows} index={suggestIndex} onChoose={choose} />}
         {findOpen && (
           <FindBar
@@ -730,15 +642,14 @@ function Browser({
       </header>
       <main className="relative min-h-0 flex-1">
         {active?.isNewTab && (
-          <NewTab
+          <NewTab key={active.id}
             blockedCount={browser.blockedCount}
             historyCount={browser.historyCount}
             panelOpen={panel !== null}
-            panelWidth={PANEL_WIDTH}
-            searchLabel={searchName(prefs.search)}
-            shortcuts={prefs.shortcuts}
-            bookmarks={bookmarks}
-            recent={recent}
+            onPanel={openPanel}
+            onShield={toggleShield}
+            prefs={prefs}
+            onPrefs={updatePrefs}
             onNavigate={go}
           />
         )}
@@ -754,28 +665,118 @@ function Browser({
           />
         )}
         {panel === 'tabs' && <TabPanel browser={browser} ember={ember} onClose={() => setPanel(null)} />}
-        {panel === 'settings' && (
-          <SettingsPanel
-            theme={theme}
-            prefs={prefs}
-            blockText={blockText}
-            savedBlockText={savedBlockText}
-            blockNote={blockNote}
-            saving={savingBlocks}
-            onTheme={setTheme}
-            onPrefs={updatePrefs}
-            onBlockText={setBlockText}
-            onSaveBlocklist={() => void saveBlocklist()}
-            onClose={() => setPanel(null)}
-          />
-        )}
-        {panel === 'library' && (
-          <LibraryPanel ember={ember} bookmarks={bookmarks} onOpen={go} onClose={() => setPanel(null)} />
-        )}
+        <Suspense fallback={null}>
+          {panel === 'settings' && (
+            <SettingsPanel
+              theme={theme}
+              prefs={prefs}
+              blockText={blockText}
+              savedBlockText={savedBlockText}
+              blockNote={blockNote}
+              saving={savingBlocks}
+              onTheme={updateTheme}
+              onPrefs={updatePrefs}
+              onBlockText={setBlockText}
+              onSaveBlocklist={() => void saveBlocklist()}
+              onClose={() => setPanel(null)}
+            />
+          )}
+          {(panel === 'library' || panel === 'bookmarks') && (
+            <LibraryPanel key={panel} initialSection={panel === 'bookmarks' ? 'bookmarks' : 'history'} ember={ember} bookmarks={bookmarks} onOpen={go} onClose={() => setPanel(null)} />
+          )}
+        </Suspense>
       </main>
     </div>
   )
 }
+
+// Address typing and EQ adjustments should leave the tab strip alone.
+const TabStrip = memo(function TabStrip({ tabs, activeId, ember }: {
+  tabs: BrowserState['tabs']
+  activeId: BrowserState['activeTabId']
+  ember: EmberApi
+}) {
+  return (
+    <div className="tabs drag mr-12 flex min-w-0 flex-1 items-end gap-1 overflow-x-auto pb-1.5" role="tablist">
+      {tabs.map((tab, index) => {
+        const selected = tab.id === activeId
+        return (
+          <div
+            key={tab.id}
+            role="tab"
+            aria-selected={selected}
+            tabIndex={0}
+            className="tab no-drag"
+            data-tab-id={tab.id}
+            data-active={selected}
+            onPointerDown={(event) => startTabDrag(event, ember)}
+            onDragStart={(event) => event.preventDefault()}
+            data-pinned={tab.pinned}
+            data-muted={tab.muted}
+            title={tab.sleeping ? 'Sleeping · ' + tab.title : tab.title}
+            onClick={() => void ember.switchTab(tab.id)}
+            onAuxClick={(event) => {
+              if (event.button === 1) void ember.closeTab(tab.id)
+            }}
+            onContextMenu={(event) => {
+              event.preventDefault()
+              ember.showTabMenu(tab.id, event.clientX, event.clientY)
+            }}
+            onKeyDown={(event) => {
+              if (event.target !== event.currentTarget) return
+              if (event.ctrlKey && event.shiftKey && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+                event.preventDefault()
+                const target = tabs[index + (event.key === 'ArrowLeft' ? -1 : 1)]
+                if (target && target.pinned === tab.pinned) {
+                  const node = event.currentTarget
+                  void ember.moveTab(tab.id, target.id).then(() => requestAnimationFrame(() => {
+                    node.focus({ preventScroll: true })
+                    node.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+                  }))
+                }
+              } else if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                void ember.switchTab(tab.id)
+              }
+            }}
+          >
+            {tab.sleeping ? (
+              <span className="favicon text-xs text-[var(--muted)]" aria-label="Sleeping">Zz</span>
+            ) : (
+              tab.favicon ? <Favicon key={tab.favicon} src={tab.favicon} /> : <svg className="tab-placeholder" viewBox="0 0 20 20" aria-hidden="true">
+                <circle cx="10" cy="10" r="7.5"/><ellipse cx="10" cy="10" rx="3.4" ry="7.5"/><path d="M3 10h14" />
+              </svg>
+            )}
+            <span className="label min-w-0 flex-1 truncate text-left text-[13px]">{tab.title}</span>
+            {(tab.audible || tab.muted) && (
+              <span className="audio">{tab.muted ? <MuteIcon /> : <VolumeIcon />}</span>
+            )}
+            <button
+              type="button"
+              className="close"
+              aria-label={`Close ${tab.title}`}
+              onClick={(event) => {
+                event.stopPropagation()
+                void ember.closeTab(tab.id)
+              }}
+            >
+              <CloseIcon />
+            </button>
+          </div>
+        )
+      })}
+      <button
+        type="button"
+        className="tab-add no-drag"
+        aria-label="New tab"
+        disabled={tabs.length >= MAX_TABS}
+        onClick={() => void ember.createTab()}
+      >
+        <PlusIcon />
+      </button>
+    </div>
+  )
+})
 
 function Favicon({ src }: { src: string }) {
   const [hidden, setHidden] = useState(false)

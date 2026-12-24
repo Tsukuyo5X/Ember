@@ -254,6 +254,51 @@ async function checkTabAudio(page, instance) {
   console.log('Quiet audio, simultaneous tabs, embedded Web Audio, mute and EQ bypass passed')
 }
 
+async function checkRedesign(page, instance) {
+  const click = name => page.getByRole('button', {name, exact:true}).first().click({timeout:3000})
+  const size = (width,height) => instance.evaluate(({ BrowserWindow }, dims) =>
+    BrowserWindow.getAllWindows()[0].setSize(...dims), [width,height])
+  await size(760,560)
+  await click('Add shortcut')
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Name').fill('Local test')
+  await dialog.getByLabel('Address').fill('bad address')
+  await click('Save shortcut')
+  await dialog.getByRole('alert').waitFor({timeout:3000})
+  await dialog.getByLabel('Address').fill(origin + '/page77')
+  await click('Save shortcut')
+  await page.getByRole('button',{name:'Local test'}).waitFor({timeout:3000})
+  await click('Customize')
+  await page.getByLabel('Shortcut address').last().fill('https://bad address')
+  await click('Save shortcuts')
+  await page.getByText('Use a full http or https address.').waitFor({timeout:3000})
+  await click('Paper')
+  await click('Solid color')
+  await click('Compact')
+  await click('Large')
+  await page.waitForFunction(() => document.querySelector('.home')?.dataset.scene === 'plain' &&
+    document.documentElement.dataset.size === 'large' && document.documentElement.dataset.density === 'compact')
+  for (const selector of ['.toolbar','.home-scroll','.preferences','aside']) {
+    assert.equal(await page.locator(selector).evaluate(el => el.scrollWidth <= el.clientWidth + 1), true, selector)
+  }
+  await click('Close settings')
+  await click('Bookmarks')
+  await page.getByLabel('Search bookmarks').waitFor({timeout:3000})
+  await click('Close library')
+  await click('History')
+  await page.getByLabel('Search history').waitFor({timeout:3000})
+  await click('Close library')
+  await click('Local test')
+  await ready(page, '/page77')
+  await click('Home')
+  const field = page.getByLabel('Search or enter an address',{exact:true})
+  await field.fill(origin + '/page78')
+  await field.press('Enter')
+  await ready(page, '/page78')
+  await size(1280,840)
+  console.log('Small window, custom shortcut, theme, layout, library and new tab search passed')
+}
+
 async function checkTabStrip(page, instance) {
   const points = await page.evaluate(() => {
     const rect = selector => document.querySelector(selector).getBoundingClientRect()
@@ -403,6 +448,12 @@ try {
     await page.getByText('Delete profile', {exact:true}).click()
     await page.getByText('Confirm deletion', {exact:true}).click()
     await page.waitForFunction(async () => (await window.ember.getEqProfiles()).length === 1)
+  })
+  await run(checkRedesign)
+  await run(async page => {
+    await page.locator('.home[data-scene="plain"]').waitFor({timeout:3000})
+    assert.equal(await page.getByRole('button',{name:'Local test'}).count(),1)
+    assert.equal(await page.evaluate(() => document.documentElement.style.colorScheme),'light')
   })
   assert.deepEqual(errors, [])
   console.log('Clean restart, EQ profiles and Settings passed')

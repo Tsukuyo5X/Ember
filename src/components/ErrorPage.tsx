@@ -16,7 +16,7 @@ export function ErrorPage({ message, url, canGoBack, panelOpen, panelWidth, onRe
     >
       <div className="w-full max-w-md text-center">
         <p className="kicker">Page unavailable</p>
-        <h1 className="mt-3 font-serif text-4xl leading-tight">This page didn't open</h1>
+        <h1 className="mt-3 font-semibold tracking-tight text-4xl leading-tight">This page didn't open</h1>
         <p className="mt-4 text-[var(--muted)]">{message}</p>
         {url && <p className="mt-3 break-all text-xs text-[var(--muted)]">{url}</p>}
         <div className="mt-6 flex justify-center gap-2">

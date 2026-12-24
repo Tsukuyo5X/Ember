@@ -71,7 +71,7 @@ export function TabPanel({ browser, ember, onClose }: Props) {
               </button>
               <button className="icon-btn" aria-label={'Close ' + tab.title} onClick={() => void ember.closeTab(tab.id)}><CloseIcon /></button>
             </div>
-            <div className="mt-2 flex gap-4 text-xs text-[var(--accent)]">
+            <div className="tab-actions mt-2 flex gap-2 text-xs">
               <button onClick={() => void ember.pinTab(tab.id)}>{tab.pinned ? 'Unpin' : 'Pin'}</button>
               {!tab.isNewTab && <button onClick={() => void ember.muteTab(tab.id)}>{tab.muted ? 'Unmute' : 'Mute'}</button>}
               {tab.canSleep && <button onClick={() => setConfirm(tab.id)}>Sleep</button>}

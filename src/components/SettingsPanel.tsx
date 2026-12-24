@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { BUILTIN_DOMAIN_COUNT } from '../../shared/blocklist'
 import { version } from '../../package.json'
-import { SEARCH_ENGINES, TEXT_SIZES } from '../../shared/prefs'
+import { SEARCH_ENGINES, TEXT_SIZES, sanitizeShortcuts } from '../../shared/prefs'
 import { PRESETS, themesMatch } from '../../shared/theme'
 import type { Preferences, Shortcut, Theme } from '../../shared/types'
 import { PANEL_WIDTH, TAB_SHAPES } from '../constants'
@@ -30,15 +30,6 @@ const COLOR_FIELDS: Array<{ key: keyof Theme; label: string }> = [
   { key: 'accent', label: 'Accent' },
 ]
 
-function validHttp(value: string): boolean {
-  try {
-    const url = new URL(value)
-    return url.protocol === 'http:' || url.protocol === 'https:'
-  } catch {
-    return false
-  }
-}
-
 export function SettingsPanel({
   theme,
   prefs,
@@ -66,7 +57,7 @@ export function SettingsPanel({
     const cleaned = shortcuts
       .map((item) => ({ label: item.label.trim(), url: item.url.trim() }))
       .filter((item) => item.label || item.url)
-    if (cleaned.some((item) => !validHttp(item.url))) {
+    if (sanitizeShortcuts(cleaned).length !== cleaned.length) {
       setShortcutNote('Use a full http or https address.')
       return
     }
@@ -76,7 +67,7 @@ export function SettingsPanel({
   }
 
   return (
-    <aside
+    <aside aria-label="Settings"
       className="scroll line-l absolute inset-y-0 right-0 z-10 flex flex-col overflow-y-auto bg-[var(--chrome)]"
       style={{ width: PANEL_WIDTH }}
     >
@@ -86,29 +77,41 @@ export function SettingsPanel({
           <CloseIcon />
         </button>
       </div>
-      <div className="flex flex-col gap-6 px-4 pb-6">
+      <div className="preferences flex flex-col gap-6 px-4 pb-6">
         <section>
-          <p className="kicker">Appearance</p>
+          <p className="kicker">Color theme</p>
           <div className="mt-3 grid grid-cols-2 gap-2">
             {PRESETS.map((preset) => (
               <button
                 key={preset.id}
                 type="button"
-                className="choice"
+                className="choice swatch"
+                aria-pressed={themesMatch(theme, preset.theme)}
                 data-on={themesMatch(theme, preset.theme)}
                 onClick={() => onTheme(preset.theme)}
               >
-                <span className="mb-2 flex gap-1">
-                  <i className="h-3 w-3 rounded-full" style={{ background: preset.theme.bg }} />
-                  <i className="h-3 w-3 rounded-full" style={{ background: preset.theme.chrome }} />
-                  <i className="h-3 w-3 rounded-full" style={{ background: preset.theme.accent }} />
+                <span style={{background:preset.theme.bg, borderColor:preset.theme.elevated}}>
+                  <i style={{background:preset.theme.accent}} />
+                  <i style={{background:preset.theme.text}} />
                 </span>
                 {preset.name}
               </button>
             ))}
           </div>
         </section>
-        <section className="flex flex-col gap-2">
+        <section>
+          <p className="kicker">New tab background</p>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            {(['dusk','plain'] as const).map(wallpaper =>
+              <button className="choice scene-option" key={wallpaper} data-on={prefs.wallpaper === wallpaper}
+                aria-pressed={prefs.wallpaper === wallpaper} onClick={() => void onPrefs({ ...prefs, wallpaper })}>
+                <span data-scene={wallpaper} />{wallpaper === 'dusk' ? 'Ember Lake' : 'Solid color'}
+              </button>
+            )}
+          </div>
+        </section>
+        <details className="custom-colors">
+          <summary>Custom colors</summary>
           {COLOR_FIELDS.map((field) => {
             const value = theme[field.key]
             if (typeof value !== 'string') return null
@@ -128,7 +131,7 @@ export function SettingsPanel({
               </label>
             )
           })}
-        </section>
+        </details>
         <section>
           <p className="kicker">Tab shape</p>
           <div className="mt-3 grid grid-cols-3 gap-2">
@@ -146,7 +149,7 @@ export function SettingsPanel({
           </div>
         </section>
         <section>
-          <p className="kicker">Chrome</p>
+          <p className="kicker">Layout</p>
           <div className="mt-3 grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -302,10 +305,10 @@ export function SettingsPanel({
 
 function Toggle({ on, label, detail, onClick }: { on: boolean; label: string; detail: string; onClick: () => void }) {
   return (
-    <button type="button" className="choice w-full" data-on={on} onClick={onClick}>
+    <button type="button" role="switch" aria-checked={on} className="setting-toggle w-full" data-on={on} onClick={onClick}>
       <span className="flex items-center justify-between gap-3">
         <span className="text-sm font-semibold">{label}</span>
-        <span className="text-xs font-semibold text-[var(--accent)]">{on ? 'On' : 'Off'}</span>
+        <span className="toggle-track" aria-hidden="true" />
       </span>
       <span className="mt-1 block text-xs text-[var(--muted)]">{detail}</span>
     </button>

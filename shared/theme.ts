@@ -7,12 +7,12 @@ export interface ThemePreset {
 }
 
 const ember: Theme = {
-  bg: '#100e0c',
-  chrome: '#1c1713',
-  elevated: '#2a231c',
-  text: '#f6f0e6',
-  muted: '#a89886',
-  accent: '#ff6a2c',
+  bg: '#101117',
+  chrome: '#17191f',
+  elevated: '#24272f',
+  text: '#f5f6fa',
+  muted: '#a7acbb',
+  accent: '#ff784f',
   tabRadius: 12,
 }
 
@@ -132,18 +132,21 @@ export function sanitizeTheme(input: unknown): Theme | null {
   }
 }
 
-export function isLight(hex: string): boolean {
+function relativeLuminance(hex: string) {
   const n = Number.parseInt(hex.slice(1), 16)
   const channels = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((channel) => {
     const value = channel / 255
     return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
   })
-  const luminance = 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
-  return luminance > 0.45
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+}
+
+export function isLight(hex: string): boolean {
+  return relativeLuminance(hex) > 0.45
 }
 
 export function foregroundOn(hex: string): string {
-  return isLight(hex) ? '#1a100c' : '#fffaf6'
+  return relativeLuminance(hex) > 0.179 ? '#000000' : '#ffffff'
 }
 
 export function themesMatch(a: Theme, b: Theme): boolean {

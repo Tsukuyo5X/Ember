@@ -72,11 +72,11 @@ export function EqualizerBar({ eq, onChange }: EqualizerBarProps) {
 
   return (
     <div className="eq line-t bg-[var(--bg)] px-3 py-3" data-on={eq.enabled}>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="eq-heading flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="mr-auto min-w-0">
-          <p className="text-sm font-semibold">Equalizer</p>
+          <h2 className="font-semibold">Equalizer</h2>
           <p className="mt-0.5 text-xs text-[var(--muted)]">
-            Adjusts audio across all tabs. Moving a slider turns it on.
+            Move a slider to adjust all tabs.
           </p>
         </div>
         <button
@@ -90,6 +90,7 @@ export function EqualizerBar({ eq, onChange }: EqualizerBarProps) {
         <button
           type="button"
           role="switch"
+          aria-label="Enable equalizer"
           aria-checked={eq.enabled}
           className="switch"
           data-on={eq.enabled}
@@ -99,13 +100,12 @@ export function EqualizerBar({ eq, onChange }: EqualizerBarProps) {
           <span className="text-xs font-semibold">{eq.enabled ? 'On' : 'Off'}</span>
         </button>
       </div>
-      <div className="eq-presets mt-3" role="radiogroup" aria-label="Equalizer presets">
+      <div className="eq-presets mt-3" role="group" aria-label="Equalizer presets">
         {EQ_PRESETS.map((preset) => (
           <button
             key={preset.id}
             type="button"
-            role="radio"
-            aria-checked={eq.preset === preset.id}
+            aria-pressed={eq.preset === preset.id}
             data-on={eq.preset === preset.id}
             onClick={() => onChange(presetEq(preset.id, true))}
           >
@@ -166,7 +166,7 @@ function Profiles({ eq, onChange }: EqualizerBarProps) {
   const key = name.trim()
   const exists = profiles.some(p => p.name === key)
   return (
-    <form className="mt-3 flex flex-wrap items-center gap-2 text-xs" onSubmit={event => {
+    <form className="eq-profiles mt-3 flex flex-wrap items-center gap-2 text-xs" onSubmit={event => {
       event.preventDefault()
       if (!ready || !key || (!exists && profiles.length >= 32)) return
       saveProfile(key, eq)

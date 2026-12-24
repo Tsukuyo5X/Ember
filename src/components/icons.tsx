@@ -21,12 +21,22 @@ function Stroke({ className, children }: { className?: string; children: ReactNo
   )
 }
 
+export function EmberMark({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 48 56" aria-hidden="true" className={className}>
+      <path fill="currentColor" d="M23 1C26 15 3 20 3 35c0 11 8 19 21 19s21-9 21-21c0-6-3-13-8-17 1 7-1 10-4 12C36 16 30 7 23 1Z"/>
+      <path fill="#ffb24d" d="M23 54C11 53 7 44 13 34c0 5 2 7 4 8-1-8 8-12 8-20 4 4 7 11 6 17 3-1 5-4 5-6 5 11-2 21-13 21Z"/>
+      <path fill="#fff2cd" d="M24 54c-6 0-9-7-5-11 0 2 1 4 3 4 0-3 4-5 4-9 7 9 4 16-2 16Z"/>
+    </svg>
+  )
+}
+
 export function FlameIcon({ className }: IconProps) {
   return (
     <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
       <path
         fill="currentColor"
-        d="M12.1 2.2c.4 2.8-.9 4.6-2.2 5.8 1.8-.5 3.6.4 4.3 2 .8-1.5.5-3.3 0-4.3 2.5 2.2 4.1 5 4.1 8.1 0 3.9-2.9 7-6.5 7s-6.5-3.1-6.5-7c0-2.9 1.8-5 2.8-6.4 1.6 1.9 2.9 3.4 4-5.2z"
+        d="M12 1C14 7 3 9 3 15a9 9 0 0 0 18 0c0-3-1-6-4-8 1 4-1 5-2 6 1-6-1-9-3-12ZM12 21c-5 0-3-5 0-8 0 3 3 3 3 5a3 3 0 0 1-3 3Z"
       />
     </svg>
   )
@@ -43,7 +53,7 @@ export function ShieldIcon({ className }: IconProps) {
 export function BackIcon({ className }: IconProps) {
   return (
     <Stroke className={className}>
-      <path d="M15 5.5 8.5 12 15 18.5" />
+      <path d="M11 5 4 12l7 7M4 12h16" />
     </Stroke>
   )
 }
@@ -51,7 +61,7 @@ export function BackIcon({ className }: IconProps) {
 export function ForwardIcon({ className }: IconProps) {
   return (
     <Stroke className={className}>
-      <path d="M9 5.5 15.5 12 9 18.5" />
+      <path d="M13 5l7 7-7 7M20 12H4" />
     </Stroke>
   )
 }
@@ -92,8 +102,8 @@ export function CloseIcon({ className }: IconProps) {
 export function SettingsIcon({ className }: IconProps) {
   return (
     <Stroke className={className}>
-      <circle cx="12" cy="12" r="3" />
-      <path d="M12 3.5v2.2M12 18.3v2.2M4.9 6.4l1.6 1.6M17.5 16l1.6 1.6M3.5 12h2.2M18.3 12h2.2M4.9 17.6l1.6-1.6M17.5 8l1.6-1.6" />
+      <path d="m10 2-.6 2.4-2 .9L5 4.5 2.8 8l1.8 1.9v4.2L2.8 16 5 19.5l2.4-.8 2 .9L10 22h4l.6-2.4 2-.9 2.4.8 2.2-3.5-1.8-1.9V9.9L21.2 8 19 4.5l-2.4.8-2-.9L14 2Z" />
+      <circle cx="12" cy="12" r="3.3" />
     </Stroke>
   )
 }
@@ -176,8 +186,7 @@ export function VolumeIcon({ className }: IconProps) {
 export function EqualizerIcon({ className }: IconProps) {
   return (
     <Stroke className={className}>
-      <path d="M6 4.5v15M12 4.5v15M18 4.5v15" />
-      <path d="M4 14.5h4M10 8.5h4M16 12.5h4" />
+      <path d="M3 10v4M7.5 6v12M12 3v18M16.5 8v8M21 10v4" />
     </Stroke>
   )
 }

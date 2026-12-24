@@ -6,14 +6,15 @@ import { formatWhen } from '../format'
 import { CloseIcon } from './icons'
 
 interface LibraryPanelProps {
+  initialSection: 'history' | 'bookmarks'
   ember: EmberApi
   bookmarks: Bookmark[]
   onOpen: (url: string) => void
   onClose: () => void
 }
 
-export function LibraryPanel({ ember, bookmarks, onOpen, onClose }: LibraryPanelProps) {
-  const [section, setSection] = useState<'history' | 'bookmarks'>('history')
+export function LibraryPanel({ initialSection, ember, bookmarks, onOpen, onClose }: LibraryPanelProps) {
+  const [section, setSection] = useState<'history' | 'bookmarks'>(initialSection)
   const [query, setQuery] = useState('')
   const [history, setHistory] = useState<HistoryItem[]>([])
 
@@ -38,7 +39,7 @@ export function LibraryPanel({ ember, bookmarks, onOpen, onClose }: LibraryPanel
   })
 
   return (
-    <aside
+    <aside aria-label="Library"
       className="scroll line-l absolute inset-y-0 right-0 z-10 flex flex-col overflow-y-auto bg-[var(--chrome)]"
       style={{ width: PANEL_WIDTH }}
     >
@@ -49,7 +50,7 @@ export function LibraryPanel({ ember, bookmarks, onOpen, onClose }: LibraryPanel
         </button>
       </div>
       <div className="flex flex-col gap-4 px-4 pb-6">
-        <div className="grid grid-cols-2 gap-2">
+        <div className="segments grid grid-cols-2 gap-2">
           <button
             type="button"
             className="choice text-center"
@@ -110,7 +111,7 @@ function HistoryList({
   onOpen: (url: string) => void
   onRemove: (url: string) => void
 }) {
-  if (items.length === 0) return <p className="text-sm text-[var(--muted)]">Nothing in history matches.</p>
+  if (items.length === 0) return <p className="empty-note">No visits to show.</p>
   return (
     <ul className="flex flex-col gap-1">
       {items.map((item) => (
@@ -139,7 +140,7 @@ function BookmarkList({
   onOpen: (url: string) => void
   onRemove: (id: string) => void
 }) {
-  if (items.length === 0) return <p className="text-sm text-[var(--muted)]">No bookmarks yet. Star a page to keep it.</p>
+  if (items.length === 0) return <p className="empty-note">No bookmarks to show. Star a page to save it here.</p>
   return (
     <ul className="flex flex-col gap-1">
       {items.map((item) => (

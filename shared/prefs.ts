@@ -28,6 +28,7 @@ export const DEFAULT_PREFS: Preferences = {
   httpsOnly: true,
   density: 'comfortable',
   textSize: 'default',
+  wallpaper: 'dusk',
   bookmarkBar: true,
   restoreSession: false,
   shortcuts: DEFAULT_SHORTCUTS,
@@ -47,6 +48,8 @@ function shortcutUrl(input: string): string | null {
   try {
     const url = new URL(value)
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+    // Chromium can escape spaces in hostnames that the main process rejects.
+    if (!url.hostname || url.hostname.includes('%')) return null
     return url.toString()
   } catch {
     return null
@@ -79,6 +82,7 @@ export function sanitizePrefs(input: unknown): Preferences {
     httpsOnly: typeof value.httpsOnly === 'boolean' ? value.httpsOnly : true,
     density: value.density === 'compact' ? 'compact' : 'comfortable',
     textSize: value.textSize === 'small' || value.textSize === 'large' ? value.textSize : 'default',
+    wallpaper: value.wallpaper === 'plain' ? 'plain' : 'dusk',
     bookmarkBar: typeof value.bookmarkBar === 'boolean' ? value.bookmarkBar : true,
     restoreSession: value.restoreSession === true,
     shortcuts: sanitizeShortcuts(value.shortcuts),
