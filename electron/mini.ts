@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain, screen } from 'electron'
+import { app, BrowserWindow, ipcMain, screen } from 'electron'
 import type { IpcMainEvent, IpcMainInvokeEvent } from 'electron'
 import path from 'node:path'
 import type { MiniCommand } from '../shared/music'
@@ -84,9 +84,9 @@ function open() {
     announce(false)
   })
   const devUrl = process.env.VITE_DEV_SERVER_URL
-  if (devUrl) void window.loadURL(`${devUrl.replace(/#.*$/, '')}#mini`)
+  if (!app.isPackaged && devUrl) void window.loadURL(`${devUrl.replace(/#.*$/, '')}#mini`)
   else void window.loadFile(path.join(options.dist, 'index.html'), { hash: 'mini' })
-  announce(true)
+  window.webContents.once('did-finish-load', () => announce(true))
 }
 
 export function initMini(next: NonNullable<typeof options>) {

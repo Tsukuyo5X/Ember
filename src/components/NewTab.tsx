@@ -40,7 +40,7 @@ export function NewTab({
       <div className="w-full max-w-xl">
         <p className="kicker">Private browser</p>
         <h1 className="mt-3 font-serif text-6xl leading-none">Ember</h1>
-        <p className="mt-4 max-w-md text-lg text-[var(--muted)]">Pages stay in this window until you burn them away.</p>
+        <p className="mt-4 max-w-md text-lg text-[var(--muted)]">Search the web or pick up where you left off.</p>
         <form
           className="urlbar mt-8 h-12"
           onSubmit={(event) => {

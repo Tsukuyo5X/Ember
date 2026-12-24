@@ -206,7 +206,7 @@ export function SettingsPanel({
           <Toggle
             on={prefs.restoreSession}
             label="Restore tabs"
-            detail="Reopen the tabs from your last session when Ember starts."
+            detail="Save web tabs on this device. Only the selected page loads at startup. Turning this off removes the saved list."
             onClick={() => void onPrefs({ ...prefs, restoreSession: !prefs.restoreSession })}
           />
           <Toggle

@@ -12,5 +12,5 @@
     "moduleDetection": "force",
     "types": ["node"]
   },
-  "include": ["electron", "shared", "vite.config.ts"]
+  "include": ["electron", "shared", "vite.config.mts"]
 }

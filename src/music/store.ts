@@ -310,6 +310,8 @@ class MusicStore {
       if (!this.isActive(audio)) return
       this.failures = 0
       this.set({ buffering: false, playing: true })
+      const track = this.current()
+      if (track) this.measure(track)
     })
     audio.addEventListener('loadedmetadata', () => {
       if (!this.isActive(audio)) return
@@ -489,7 +491,6 @@ class MusicStore {
       ...(autoplay ? {} : { playing: false }),
     })
     this.updateMetadata(track)
-    this.measure(track)
     if (autoplay) {
       this.recordRecent(track.id)
       void this.startAudio()
@@ -1143,15 +1144,28 @@ class MusicStore {
 
   private measure(track: Track) {
     if (!this.api || !this.state.normalize || track.loudness !== null || this.measuring.has(track.id)) return
-    if (track.duration > 1500 || !this.state.base) return
+    if (!this.state.playing || track.duration > 1500 || !this.state.base) return
     this.measuring.add(track.id)
     const api = this.api
     const run = () => void (async () => {
       try {
+        const active = () => this.state.playing && this.state.normalize && this.current()?.id === track.id
+        if (!active()) {
+          this.measuring.delete(track.id)
+          return
+        }
+        const limit = 90 * 1024 * 1024
         const response = await fetch(`${this.state.base}/track/${track.id}?v=${track.version}`)
-        if (!response.ok) return
+        if (!response.ok || Number(response.headers.get('content-length')) > limit) {
+          await response.body?.cancel()
+          return
+        }
         const data = await response.arrayBuffer()
-        if (data.byteLength > 90 * 1024 * 1024) return
+        if (data.byteLength > limit) return
+        if (!active()) {
+          this.measuring.delete(track.id)
+          return
+        }
         const context = new OfflineAudioContext(1, 1, 22050)
         const decoded = await context.decodeAudioData(data)
         const value = measureLoudness(decoded)

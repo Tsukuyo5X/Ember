@@ -40,6 +40,7 @@ import {
   StopIcon,
   VolumeIcon,
 } from './components/icons'
+import { TabPanel } from './components/TabPanel'
 import { LibraryPanel } from './components/LibraryPanel'
 import { NoteIcon } from './music/icons'
 import { MiniPlayer } from './music/MiniPlayer'
@@ -73,7 +74,7 @@ const RANGE_LABEL: Record<Timeframe, string> = {
   all: 'everything stored',
 }
 
-type Panel = 'settings' | 'library' | null
+type Panel = 'tabs' | 'settings' | 'library' | null
 
 export function App({ initialTheme, initialPrefs }: { initialTheme: Theme; initialPrefs: Preferences }) {
   const ember = window.ember
@@ -177,6 +178,14 @@ function Browser({
       setShieldOpen(false)
       setEqOpen(false)
     })
+    const offTabs = ember.onTabs(() => {
+      setFindOpen(false)
+      setPanel((current) => current === 'tabs' ? null : 'tabs')
+      setEditing(false)
+      setFireOpen(false)
+      setShieldOpen(false)
+      setEqOpen(false)
+    })
     const offLibrary = ember.onLibrary(() => {
       setPanel((current) => (current === 'library' ? null : 'library'))
       setFireOpen(false)
@@ -191,6 +200,7 @@ function Browser({
       offFocus()
       offFind()
       offFindRequest()
+      offTabs()
       offLibrary()
       offBookmarks()
     }
@@ -311,6 +321,11 @@ function Browser({
     setPanel(null)
     void ember.openMusic()
   }
+
+  useLayoutEffect(() => {
+    chromeRef.current?.querySelector('[role="tab"][aria-selected="true"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [browser.activeTabId, browser.tabs.length, active?.pinned])
 
   function openPanel(next: Exclude<Panel, null>) {
     setPanel((current) => (current === next ? null : next))
@@ -446,7 +461,7 @@ function Browser({
                   data-active={selected}
                   data-pinned={tab.pinned}
                   data-muted={tab.muted}
-                  title={tab.title}
+                  title={tab.sleeping ? 'Sleeping · ' + tab.title : tab.title}
                   onClick={() => void ember.switchTab(tab.id)}
                   onAuxClick={(event) => {
                     if (event.button === 1) void ember.closeTab(tab.id)
@@ -462,7 +477,9 @@ function Browser({
                     }
                   }}
                 >
-                  {tab.page === 'music' ? (
+                  {tab.sleeping ? (
+                    <span className="favicon text-xs text-[var(--muted)]" aria-label="Sleeping">Zz</span>
+                  ) : tab.page === 'music' ? (
                     <NoteIcon className="favicon h-4 w-4 flex-none text-[var(--accent)]" />
                   ) : (
                     tab.favicon && <Favicon src={tab.favicon} />
@@ -495,6 +512,14 @@ function Browser({
               <PlusIcon />
             </button>
           </div>
+          <button className="icon-btn no-drag mb-1 text-xs tabular-nums" title="Search tabs (Ctrl+Shift+A)"
+            aria-label="Search tabs" aria-expanded={panel === 'tabs'} data-open={panel === 'tabs'}
+            onClick={() => openPanel('tabs')}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+              <rect x="3" y="6" width="15" height="14" rx="3" /><path d="M8 3h10a3 3 0 0 1 3 3v9M7 11l3.5 4 3.5-4" />
+            </svg>
+            {browser.tabs.length}
+          </button>
           <div className="no-drag flex h-[var(--row)] self-start">
             <button type="button" className="win-btn" aria-label="Minimize" onClick={() => ember.minimize()}>
               <MinIcon />
@@ -758,6 +783,7 @@ function Browser({
             onBack={() => void ember.back()}
           />
         )}
+        {panel === 'tabs' && <TabPanel browser={browser} ember={ember} onClose={() => setPanel(null)} />}
         {panel === 'settings' && (
           <SettingsPanel
             theme={theme}

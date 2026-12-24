@@ -152,6 +152,27 @@ button:disabled {
   background: color-mix(in srgb, var(--text) 14%, transparent);
 }
 
+.tab-card {
+  margin-bottom: 6px;
+  padding: 11px 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+}
+
+.tab-card:hover,
+.tab-card[data-selected='true'] {
+  background: var(--elevated);
+}
+
+.tab-card[data-selected='true'] {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.tab-card button:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
 .tab-add {
   width: var(--tab-h);
   height: var(--tab-h);

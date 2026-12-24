@@ -53,6 +53,8 @@ export interface TabState {
   canGoBack: boolean
   canGoForward: boolean
   favicon: string | null
+  sleeping: boolean
+  canSleep: boolean
   isNewTab: boolean
   page: 'music' | null
   pinned: boolean
@@ -179,6 +181,8 @@ export interface EmberApi {
   duplicateTab(): Promise<void>
   reopenTab(): Promise<void>
   pinTab(id: string): Promise<void>
+  sleepTab(id: string): Promise<void>
+  onTabs(listener: () => void): () => void
   muteTab(id: string): Promise<void>
   copyUrl(): Promise<void>
   showTabMenu(id: string, x: number, y: number): void

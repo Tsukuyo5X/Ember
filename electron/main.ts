@@ -22,7 +22,7 @@ import type {
 } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isSafeExternal, isWebUrl, pageHost, resolveAddress, upgradeHttps } from '../shared/address'
 import { matchTracker, parseDomainList } from '../shared/blocklist'
 import { DEFAULT_EQ, sanitizeEq } from '../shared/eq'
@@ -101,6 +101,7 @@ interface Tab {
 }
 
 interface ClosedTab {
+  closedAt: number
   url: string
   pinned: boolean
 }
@@ -114,6 +115,9 @@ interface SavedWindow {
 }
 
 interface SessionTab {
+  active: boolean
+  muted: boolean
+  title: string
   url: string
   pinned: boolean
 }
@@ -190,7 +194,8 @@ function urlFromArgs(argv: string[]): string | undefined {
 
 let pendingOpen: string | undefined
 
-if (!app.requestSingleInstanceLock()) {
+const primaryInstance = app.requestSingleInstanceLock()
+if (!primaryInstance) {
   app.quit()
 } else {
   app.on('second-instance', (_event, argv) => {
@@ -232,6 +237,7 @@ app.on('window-all-closed', () => {
 })
 
 app.on('before-quit', () => {
+  if (!primaryInstance) return
   flushHistory()
   flushCookieMarks()
   flushSession()
@@ -261,6 +267,7 @@ function writeJson(file: string, value: unknown) {
 function loadPersisted() {
   theme = sanitizeTheme(readJson(userFile('theme.json'))) ?? DEFAULT_THEME
   prefs = sanitizePrefs(readJson(userFile('prefs.json')))
+  if (!prefs.restoreSession) flushSession()
   equalizer = sanitizeEq(readJson(userFile('equalizer.json')))
   const storedDomains = readJson(userFile('blocklist.json'))
   extraDomains = parseDomainList(Array.isArray(storedDomains) ? storedDomains.join('\n') : '')
@@ -330,7 +337,11 @@ function readSession(): SessionTab[] {
     if (!item || typeof item !== 'object') continue
     const entry = item as Partial<SessionTab>
     if (typeof entry.url !== 'string' || !isWebUrl(entry.url)) continue
-    items.push({ url: entry.url, pinned: entry.pinned === true })
+    items.push({
+      url: entry.url, pinned: entry.pinned === true, muted: entry.muted === true,
+      active: entry.active === true,
+      title: typeof entry.title === 'string' && entry.title ? entry.title.slice(0, 250) : pageHost(entry.url),
+    })
     if (items.length >= MAX_TABS) break
   }
   return items
@@ -357,7 +368,7 @@ function flushHistory() {
 }
 
 function scheduleSession() {
-  if (sessionTimer) return
+  if (!prefs.restoreSession || sessionTimer) return
   sessionTimer = setTimeout(() => {
     sessionTimer = null
     flushSession()
@@ -370,10 +381,17 @@ function flushSession() {
     sessionTimer = null
   }
   try {
+    if (!prefs.restoreSession) {
+      fs.rmSync(userFile('session.json'), { force: true })
+      fs.rmSync(userFile('session.json.tmp'), { force: true })
+      return
+    }
     writeJson(userFile('session.json'), {
       tabs: tabs
         .filter((tab) => !tab.isNewTab && isWebUrl(tab.url))
-        .map((tab) => ({ url: tab.url, pinned: tab.pinned })),
+        .map(({ id, url, title, pinned, muted }) => ({
+          url, title: title.slice(0, 250), pinned, muted, active: id === activeTabId,
+        })),
     })
   } catch (error) {
     console.error('Failed to save session', error)
@@ -524,9 +542,9 @@ function installNetworkControls() {
 }
 
 function isAppUrl(url: string): boolean {
-  if (url.startsWith('file://')) return true
-  const devUrl = process.env.VITE_DEV_SERVER_URL
-  return !!devUrl && url.startsWith(devUrl)
+  const devUrl = !app.isPackaged && process.env.VITE_DEV_SERVER_URL
+  const expected = devUrl || pathToFileURL(path.join(dirname, '../dist/index.html')).href
+  return url.split('#')[0] === expected
 }
 
 function appContentSecurityPolicy(): string {
@@ -605,6 +623,8 @@ function tabState(tab: Tab): TabState {
     canGoBack: !!contents && (tab.isNewTab || contents.navigationHistory.canGoBack()),
     canGoForward: showingPage ? contents.navigationHistory.canGoForward() : false,
     favicon: tab.isNewTab ? null : tab.favicon,
+    sleeping: !tab.isNewTab && !contents && !tab.error,
+    canSleep: canSleep(tab),
     isNewTab: tab.isNewTab,
     page: tab.page,
     pinned: tab.pinned,
@@ -660,10 +680,15 @@ function layout() {
 function showActive() {
   if (!mainWindow || mainWindow.isDestroyed()) return
   const active = activeTab()
+  if (active && !active.isNewTab && !active.view && !active.error) {
+    void loadInTab(active, active.url)
+    return
+  }
+  const views = mainWindow.getBrowserViews()
   for (const tab of tabs) {
     if (!tab.view || tab.view.webContents.isDestroyed()) continue
     const visible = !!active && tab.id === active.id && !active.isNewTab && !active.error
-    const attached = mainWindow.getBrowserViews().includes(tab.view)
+    const attached = views.includes(tab.view)
     if (visible && !attached) mainWindow.addBrowserView(tab.view)
     if (!visible && attached) mainWindow.removeBrowserView(tab.view)
   }
@@ -685,6 +710,19 @@ function destroyView(tab: Tab) {
     mainWindow.removeBrowserView(view)
   }
   releaseContents(view.webContents)
+}
+
+function canSleep(tab: Tab) {
+  return tab.id !== activeTabId && !!tab.view && !tab.isNewTab && !tab.pinned && !tab.loading &&
+    !tab.audible && !tab.error && !tab.fullscreen && isWebUrl(tab.url)
+}
+
+function sleepTab(id: string) {
+  const tab = tabs.find((item) => item.id === id)
+  if (!tab || !canSleep(tab)) return
+  destroyView(tab)
+  tab.favicon = null
+  emitNow()
 }
 
 function leaveFullscreen(tab: Tab | null) {
@@ -750,17 +788,18 @@ function attachPage(tab: Tab, view: BrowserView) {
     emitNow()
   })
   const onUrl = (_event: unknown, url: string) => {
-    if (!isWebUrl(url)) return
+    if (tab.view !== view || tab.isNewTab || !isWebUrl(url)) return
     tab.url = url
-    tab.isNewTab = false
-    tab.page = null
     rememberVisit(url, tab.title)
     scheduleSession()
     emitNow()
   }
   contents.on('did-navigate', onUrl)
-  contents.on('did-navigate-in-page', onUrl)
+  contents.on('did-navigate-in-page', (event, url, main) => {
+    if (main) onUrl(event, url)
+  })
   contents.on('page-title-updated', (_event, title) => {
+    if (tab.view !== view || tab.isNewTab) return
     tab.title = title || tab.url || 'New Tab'
     rememberTitle(tab.url, tab.title)
     emitNow()
@@ -863,7 +902,7 @@ function closeTab(id: string) {
   const [tab] = tabs.splice(index, 1)
   if (!tab) return
   if (!tab.isNewTab && isWebUrl(tab.url)) {
-    closedTabs.push({ url: tab.url, pinned: tab.pinned })
+    closedTabs.push({ closedAt: Date.now(), url: tab.url, pinned: tab.pinned })
     if (closedTabs.length > 20) closedTabs.shift()
   }
   leaveFullscreen(tab)
@@ -882,6 +921,7 @@ function switchTab(id: string) {
   if (id === activeTabId || !tabs.some((tab) => tab.id === id)) return
   leaveFullscreen(activeTab())
   activeTabId = id
+  scheduleSession()
   showActive()
   emitNow()
 }
@@ -907,6 +947,7 @@ function muteTab(id: string) {
   const tab = tabs.find((item) => item.id === id)
   if (!tab) return
   tab.muted = !tab.muted
+  scheduleSession()
   const contents = tab.view?.webContents
   if (contents && !contents.isDestroyed()) contents.setAudioMuted(tab.muted)
   emitNow()
@@ -993,7 +1034,18 @@ function back() {
   const contents = tab?.view?.webContents
   if (!tab || !contents || contents.isDestroyed()) return
   if (tab.isNewTab || tab.error) {
-    if (!contents.navigationHistory.canGoBack() && tab.isNewTab) return
+    if (tab.isNewTab) {
+      if (!isWebUrl(contents.getURL())) return
+      tab.isNewTab = false
+      tab.page = null
+      tab.error = null
+      tab.url = contents.getURL()
+      tab.title = contents.getTitle() || tab.url
+      showActive()
+      scheduleSession()
+      emitNow()
+      return
+    }
     tab.isNewTab = false
     tab.page = null
     tab.error = null
@@ -1053,14 +1105,13 @@ function openInitialTabs() {
     tab.isNewTab = false
     tab.page = null
     tab.url = item.url
-    tab.title = 'Loading'
-    tab.loading = true
+    tab.title = item.title
+    tab.muted = item.muted
     tabs.push(tab)
   }
-  activeTabId = tabs[0]?.id ?? null
+  activeTabId = (tabs[ordered.findIndex((item) => item.active)] ?? tabs[0])?.id ?? null
   showActive()
   emitNow()
-  for (const tab of tabs) void loadInTab(tab, tab.url)
 }
 
 function focusShell() {
@@ -1124,6 +1175,18 @@ function handleShortcut(event: { preventDefault(): void }, input: KeyInput) {
   if (ctrl && !alt && !shift && (code === 'Digit0' || code === 'Numpad0')) {
     event.preventDefault()
     zoom('reset')
+    return
+  }
+  if (ctrl && !shift && !alt && /^[1-9]$/.test(key)) {
+    event.preventDefault()
+    const tab = tabs[key === '9' ? tabs.length - 1 : Number(key) - 1]
+    if (tab) switchTab(tab.id)
+    return
+  }
+  if (ctrl && shift && !alt && key === 'a') {
+    event.preventDefault()
+    focusShell()
+    shellSend('chrome:tabs')
     return
   }
   if (ctrl && shift && key === 't') {
@@ -1237,7 +1300,7 @@ function watchCookies() {
 }
 
 function safeFilename(name: string): string {
-  const cleaned = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/g, '').trim().slice(0, 180)
+  const cleaned = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim().slice(0, 180).replace(/[. ]+$/g, '')
   if (!cleaned || cleaned === '.' || cleaned === '..') return 'download'
   if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(cleaned)) return `download-${cleaned}`
   return cleaned
@@ -1249,8 +1312,10 @@ function uniqueDownloadPath(filename: string): string {
   const base = ext ? filename.slice(0, -ext.length) : filename
   let candidate = path.join(dir, filename)
   let count = 1
-  while (fs.existsSync(candidate) && count < 100) {
-    candidate = path.join(dir, `${base} (${count})${ext}`)
+  const reserved = new Set(downloads.filter(entry => entry.item).map(entry => entry.path.toLowerCase()))
+  while (reserved.has(candidate.toLowerCase()) || fs.existsSync(candidate)) {
+    const suffix = count < 100 ? count : crypto.randomUUID()
+    candidate = path.join(dir, `${base} (${suffix})${ext}`)
     count += 1
   }
   if (path.dirname(path.resolve(candidate)) !== dir) return path.join(dir, 'download')
@@ -1370,6 +1435,10 @@ async function burn(timeframe: Timeframe): Promise<FireResult> {
     await removeCookiesSince(since)
   }
 
+  for (let i = closedTabs.length - 1; i >= 0; i--) {
+    if (closedTabs[i].closedAt >= since) closedTabs.splice(i, 1)
+  }
+  recentBlocks.length = 0
   const before = history.length
   history = since === 0 ? [] : history.filter((entry) => entry.timestamp < since)
   const historyRemoved = before - history.length
@@ -1400,7 +1469,6 @@ async function burn(timeframe: Timeframe): Promise<FireResult> {
     } catch {
       // The page can be mid-navigation. Storage is already cleared at session level.
     }
-    if (!tab.isNewTab && isWebUrl(pageUrl)) contents.reload()
   }
 
   emitNow()
@@ -1441,7 +1509,8 @@ function flushEqualizer() {
 }
 
 function isShell(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
-  return !!mainWindow && !mainWindow.isDestroyed() && event.sender.id === mainWindow.webContents.id
+  return !!mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents &&
+    event.senderFrame === mainWindow.webContents.mainFrame && isAppUrl(event.senderFrame.url)
 }
 
 function asInsets(value: unknown): ChromeInsets | null {
@@ -1512,6 +1581,9 @@ function registerIpc() {
     if (!isShell(event) || typeof id !== 'string') return
     pinTab(id)
   })
+  ipcMain.handle('browser:sleep', (event, id: unknown) => {
+    if (isShell(event) && typeof id === 'string') sleepTab(id)
+  })
   ipcMain.handle('browser:mute', (event, id: unknown) => {
     if (!isShell(event) || typeof id !== 'string') return
     muteTab(id)
@@ -1552,8 +1624,10 @@ function registerIpc() {
   })
   ipcMain.handle('prefs:set', (event, value: unknown) => {
     if (!isShell(event)) return DEFAULT_PREFS
+    const previous = prefs.restoreSession
     prefs = sanitizePrefs(value)
     writeJson(userFile('prefs.json'), prefs)
+    if (previous !== prefs.restoreSession) flushSession()
     return prefs
   })
   ipcMain.handle('equalizer:get', (event) => (isShell(event) ? equalizer : DEFAULT_EQ))
@@ -1789,11 +1863,10 @@ function showTabMenu(id: string, x: number, y: number) {
     { type: 'separator' },
     { label: 'Reopen closed tab', enabled: closedTabs.length > 0, click: () => reopenTab() },
   ]
-  const origin = mainWindow.getContentBounds()
   Menu.buildFromTemplate(template).popup({
     window: mainWindow,
-    x: Math.round(origin.x + x),
-    y: Math.round(origin.y + y),
+    x: Math.round(x),
+    y: Math.round(y),
   })
 }
 
@@ -1877,8 +1950,7 @@ function createWindow() {
   mainWindow.webContents.setZoomMode('disabled')
   if (saved.maximized) mainWindow.maximize()
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (isAppUrl(url)) return
+  mainWindow.webContents.on('will-navigate', (event) => {
     event.preventDefault()
   })
   mainWindow.on('resize', layout)

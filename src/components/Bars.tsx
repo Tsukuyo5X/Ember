@@ -21,7 +21,7 @@ export function FireBar({ confirmAll, firing, message, onPick }: FireBarProps) {
       <div className="flex items-baseline justify-between gap-4">
         <p className="text-sm font-semibold">Erase local traces</p>
         <p className="text-xs text-[var(--muted)]">
-          Sites opened in the range lose cookies and site data. Older sites stay. The cache is cleared in full.
+          Clears history for the selected period, site data for sites visited then, and the entire cache. Open tabs can save new data.
         </p>
       </div>
       {message && (

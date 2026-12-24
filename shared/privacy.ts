@@ -11,7 +11,7 @@ export function isTimeframe(value: unknown): value is Timeframe {
   return value === '15m' || value === '1h' || value === '2h' || value === '24h' || value === 'all'
 }
 
-/** Chromium clears storage modified at or after `since`, in epoch milliseconds. */
+/** Cutoff for recorded visits, cookie changes and recently closed tabs, in epoch milliseconds. */
 export function timeframeToSince(timeframe: Timeframe, now: number): number {
   if (timeframe === 'all') return 0
   return now - WINDOWS[timeframe]

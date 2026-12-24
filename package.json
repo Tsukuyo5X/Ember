@@ -1,7 +1,7 @@
 {
   "name": "ember",
   "productName": "Ember",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "A privacy-first desktop browser.",
   "author": "Tsukuyo",
@@ -10,6 +10,7 @@
     "dev": "vite",
     "build": "vite build",
     "start": "electron .",
+    "test": "npm run typecheck && npm run clean && npm run build && node tests/browser.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "clean": "node -e \"require('node:fs').rmSync('dist-electron',{recursive:true,force:true})\"",
     "dist": "npm run clean && vite build && electron-builder --win nsis msi",
@@ -24,9 +25,10 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.2.1",
-    "electron": "^45.2.3",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
-    "music-metadata": "^12.3.5",
+    "music-metadata": "^12.8.5",
+    "playwright-core": "^1.66.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",
@@ -51,7 +53,9 @@
     "electronDist": "node_modules/electron/dist",
     "asar": true,
     "compression": "maximum",
-    "electronLanguages": ["en-US"],
+    "electronLanguages": [
+      "en-US"
+    ],
     "afterPack": "build/after-pack.cjs",
     "icon": "build/icon.png",
     "win": {
@@ -86,6 +90,10 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Ember"
     }
+  },
+  "overrides": {
+    "tar": "8.2.0",
+    "minimatch@>=7": "11.0.22",
+    "semver@>=7": "7.8.6"
   }
 }
-
