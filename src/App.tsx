@@ -448,7 +448,7 @@ function Browser({
             <FlameIcon className="h-4 w-4 text-[var(--accent)]" />
             <span className="font-serif text-[17px] leading-none">Ember</span>
           </div>
-          <div className="tabs no-drag flex min-w-0 flex-1 items-end gap-1 overflow-x-auto pb-1.5" role="tablist">
+          <div className="tabs drag mr-12 flex min-w-0 flex-1 items-end gap-1 overflow-x-auto pb-1.5" role="tablist">
             {browser.tabs.map((tab) => {
               const selected = tab.id === browser.activeTabId
               return (
@@ -457,7 +457,7 @@ function Browser({
                   role="tab"
                   aria-selected={selected}
                   tabIndex={0}
-                  className="tab"
+                  className="tab no-drag"
                   data-active={selected}
                   data-pinned={tab.pinned}
                   data-muted={tab.muted}
@@ -504,7 +504,7 @@ function Browser({
             })}
             <button
               type="button"
-              className="tab-add"
+              className="tab-add no-drag"
               aria-label="New tab"
               disabled={browser.tabs.length >= MAX_TABS}
               onClick={() => void ember.createTab()}

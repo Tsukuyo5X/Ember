@@ -6,9 +6,11 @@ Ember is a Windows desktop browser by Tsukuyo. It includes a searchable tab pane
 
 Download **one** installer from the [latest GitHub release](https://github.com/Tsukuyo5X/Ember/releases/latest). Choose the EXE for a guided setup or the MSI for a machine-wide installation. Close Ember before upgrading and use the same installer type as before.
 
-The installers are unsigned, so Windows may show a publisher warning. To check a download, run `Get-FileHash .\Ember-Setup-0.2.0.exe -Algorithm SHA256` in PowerShell from your downloads folder, substituting the filename you downloaded. Compare the result with the matching line in the release's `SHA256SUMS.txt`.
+The installers are unsigned, so Windows may show a publisher warning. To check a download, run `Get-FileHash .\Ember-Setup-0.2.1-hotfix.exe -Algorithm SHA256` in PowerShell from your downloads folder, substituting the filename you downloaded. Compare the result with the matching line in the release's `SHA256SUMS.txt`.
 
 ## Manage tabs
+
+Drag the empty space in the tab strip to move the window. A gap beside the tab count stays available even when tabs overflow.
 
 Click the tab count or press **Ctrl+Shift+A**. Search by title, address, or a status such as `pinned`, `playing`, `muted` or `sleeping`. Use the arrow keys and Enter to open a result.
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
+import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -53,6 +54,47 @@ const ready = (page, suffix) => waitUntil(async () => {
   const tab = state.tabs.find(t => t.id === state.activeTabId)
   return tab.url === origin + suffix && tab.title === 'Test ' + suffix && !tab.loading && !tab.sleeping
 }, suffix)
+
+// Ask Windows which areas initiate a native title-bar drag without moving the pointer.
+async function checkTabStrip(page, instance) {
+  const points = await page.evaluate(() => {
+    const rect = selector => document.querySelector(selector).getBoundingClientRect()
+    const strip = rect('.tabs')
+    const add = rect('.tab-add')
+    const tab = rect('.tab')
+    const search = rect('[aria-label="Search tabs"]')
+    const center = r => r.left + r.width / 2
+    return {
+      xs: [center(tab), center(add), (add.right + strip.right) / 2, strip.right + 20, center(search)],
+      y: tab.top + tab.height / 2,
+      scale: devicePixelRatio,
+      gap: search.left - strip.right,
+    }
+  })
+  assert.ok(points.gap >= 40)
+  if (process.platform !== 'win32') return
+  const handle = await instance.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].getNativeWindowHandle().readBigUInt64LE().toString())
+  const xs = points.xs.map(x => Math.round(x * points.scale)).join(',')
+  const y = Math.round(points.y * points.scale)
+  const script = `
+    Add-Type -Name Native -Namespace Ember -MemberDefinition '
+      [System.Runtime.InteropServices.DllImport("user32.dll")]
+      public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+      [System.Runtime.InteropServices.DllImport("user32.dll")]
+      public static extern bool ClientToScreen(IntPtr h, ref long pt);'
+    $window = [IntPtr]${handle}
+    foreach ($x in @(${xs})) {
+      [long]$pt = ([long]${y} -shl 32) + $x
+      if (![Ember.Native]::ClientToScreen($window, [ref]$pt)) { throw 'Invalid window' }
+      $pos = (($pt -shr 16) -band 0xffff0000L) -bor ($pt -band 65535)
+      [Ember.Native]::SendMessage($window, 0x84, [IntPtr]::Zero, [IntPtr]$pos).ToInt32()
+    }`
+  const hits = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {encoding:'utf8', windowsHide:true})
+  // HTCLIENT = 1, HTCAPTION = 2
+  assert.deepEqual(hits.trim().split(/\s+/).map(Number), [1, 1, 2, 2, 1])
+  console.log('Windows detected both drag regions and clickable tab controls')
+}
 
 try {
   writeFileSync(join(profile, 'prefs.json'), JSON.stringify({restoreSession:true}))
@@ -142,7 +184,8 @@ try {
     console.log('Fire cleared history and recently closed tabs without reloading')
   })
   assert.equal(existsSync(saved), false)
-  await run(async page => {
+  await run(async (page, instance) => {
+    await checkTabStrip(page, instance)
     const state = await getState(page)
     assert.equal(state.tabs.length, 1)
     assert.equal(state.tabs[0].isNewTab, true)
